@@ -4,7 +4,7 @@
 // Tools -> Export downloads a fresh copy with every edit included (a backup).
 //
 // Conventions: ___ = unknown value, "PLACEHOLDER:" = unknown description,
-// FallbackPlaceholder.jpg = missing picture. Never invent stats or lore.
+// FallbackPlaceholder.png = missing picture. Never invent stats or lore.
 
 const WIKI_GAMES = [
   { id: "jjvr", name: "JuJutsuVR", short: "JJVR", accent: "#33a6ff", menu: "JuJutsuVR Index" },

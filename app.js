@@ -5,8 +5,8 @@
 const API = String((typeof WIKI_CLOUD !== "undefined" && WIKI_CLOUD.api) || "").replace(/\/+$/, "");
 const TURNSTILE = String((typeof WIKI_CLOUD !== "undefined" && WIKI_CLOUD.turnstile) || "");
 const GAMES = WIKI_GAMES;
-const FALLBACK_LIGHT = "images/FallbackPlaceholder.jpg", FALLBACK_DARK = "images/FallbackPlaceholder-dark.jpg";
-const fallback = () => document.documentElement.dataset.theme === "dark" ? FALLBACK_DARK : FALLBACK_LIGHT;
+const FALLBACK = "images/FallbackPlaceholder.png";
+const fallback = () => FALLBACK;
 const PAGE_DEFAULTS = { game: "wiki", type: "article", section: "", order: 50, image: "", accent: "", subtitle: "", intro: "", body: "", hidden: false };
 const LIST_KEYS = ["info", "passives", "moves", "combos", "ultimates", "variants"];
 const SPECIAL = { recent: "Recent changes", users: "Users", ranks: "Ranks", random: "Random page", tools: "Tools", login: "Sign in", account: "Account" };
@@ -122,7 +122,7 @@ const userLink = name => `<a href="#/user/${encodeURIComponent(name)}">${esc(nam
 const attr = esc;
 function imgUrl(u) {
   u = String(u || "").trim();
-  if (!u || u === "FallbackPlaceholder.jpg") return fallback();
+  if (!u || /^FallbackPlaceholder\.(jpg|png)$/i.test(u)) return fallback();
   if (/^(https?:)?\/\//i.test(u) || u.startsWith("images/") || u.startsWith("data:image/")) return u;
   if (!u.includes("/")) return "images/" + u;
   return u;
@@ -547,7 +547,6 @@ function toast(t) { const el = $("#toast"); el.textContent = t; el.hidden = fals
 function setTheme(t) {
   if (t === "dark") document.documentElement.dataset.theme = "dark"; else delete document.documentElement.dataset.theme;
   store.set("ow_theme", t);
-  document.querySelectorAll("img").forEach(i => { const a = i.getAttribute("src") || ""; if (a === FALLBACK_LIGHT || a === FALLBACK_DARK) i.src = fallback(); });
   $("#themeBtn").title = $("#themeBtn").ariaLabel = t === "dark" ? "Light mode" : "Dark mode";
   document.querySelector('meta[name="theme-color"]').content = t === "dark" ? "#15171c" : "#c9cdd3";
 }
@@ -873,7 +872,7 @@ function renderTools() {
 }
 function exportContent() {
   const list = [...pages.values()].map(p => { const o = Object.assign({}, p); if (o.type !== "character") LIST_KEYS.forEach(k => delete o[k]); return o; });
-  const txt = `// Overheavem's Wiki: built-in pages (exported ${new Date().toISOString().slice(0, 10)}).\n// Conventions: ___ = unknown value, "PLACEHOLDER:" = unknown description, FallbackPlaceholder.jpg = missing picture.\n\n` +
+  const txt = `// Overheavem's Wiki: built-in pages (exported ${new Date().toISOString().slice(0, 10)}).\n// Conventions: ___ = unknown value, "PLACEHOLDER:" = unknown description, FallbackPlaceholder.png = missing picture.\n\n` +
     `const WIKI_GAMES = ${JSON.stringify(GAMES, null, 2)};\n\nconst WIKI_PAGES = ${JSON.stringify(list, null, 2)};\n`;
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([txt], { type: "text/javascript" }));
@@ -950,7 +949,7 @@ function renderEditor(id, isNew) {
           <label class="f"><span>Heading colour (optional)</span><div class="row"><input data-k="accent" value="${attr(d.accent)}" placeholder="none" style="flex:1"><input type="color" id="accPick" value="${attr(/^#[0-9a-f]{6}$/i.test(d.accent) ? d.accent : "#000000")}" style="width:44px"></div></label>
           <label class="f chk" style="flex:0 1 auto;align-self:flex-end"><input type="checkbox" data-k="hidden" ${d.hidden ? "checked" : ""}> Hide from menu</label>
         </div>
-        <label class="f"><span>Picture link (cards, character infobox)</span><input data-k="image" value="${attr(d.image)}" placeholder="https://… or FallbackPlaceholder.jpg"></label>
+        <label class="f"><span>Picture link (cards, character infobox)</span><input data-k="image" value="${attr(d.image)}" placeholder="https://… (empty = placeholder picture)"></label>
         <label class="f"><span>Intro</span><textarea data-k="intro" style="min-height:70px">${esc(d.intro)}</textarea></label>
         <div id="charFields"></div>
         <label class="f"><span id="bodyLabel">Page text</span><textarea class="body" data-k="body">${esc(d.body)}</textarea></label>
