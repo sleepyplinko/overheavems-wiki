@@ -469,7 +469,7 @@ function renderSide(p) {
     tocObs = new IntersectionObserver(es => es.forEach(e => {
       if (!e.isIntersecting) return;
       col.querySelectorAll("a[data-to]").forEach(a => a.classList.toggle("on", a.dataset.to === e.target.id));
-    }), { rootMargin: "-130px 0px -65% 0px" });
+    }), { rootMargin: "0px 0px -65% 0px" });
     heads.forEach(h => tocObs.observe(h));
   }
 }
