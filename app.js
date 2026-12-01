@@ -338,14 +338,57 @@ function crumbs(p) {
   if (p.section) { const sid = findPage(g.id + "/" + slug(p.section)); bits.push(sid && sid !== p.id ? `<a href="#/${sid}">${esc(p.section)}</a>` : esc(p.section)); }
   return bits.length ? `<div class="crumbs">${bits.join(" › ")}</div>` : "";
 }
+const STAT_SETS = {
+  move: [["input", "Input"], ["damage", "Damage"], ["cooldown", "Cooldown"]],
+  combo: [["input", "Inputs"], ["damage", "Damage"]]
+};
+function ytId(u) { const m = String(u).match(/(?:youtube\.com\/(?:watch\?v=|shorts\/|embed\/)|youtu\.be\/)([\w-]{6,})/i); return m ? m[1] : ""; }
+function mediaKind(u) {
+  u = String(u || "").trim();
+  if (!u) return null;
+  if (ytId(u)) return { k: "yt", src: `https://www.youtube-nocookie.com/embed/${ytId(u)}?autoplay=1`, thumb: `https://i.ytimg.com/vi/${ytId(u)}/hqdefault.jpg` };
+  const st = u.match(/streamable\.com\/(?:e\/)?([a-z0-9]+)/i); if (st) return { k: "frame", src: `https://streamable.com/e/${st[1]}?autoplay=1` };
+  if (/medal\.tv\//i.test(u)) return { k: "link", src: u };
+  if (/\.(mp4|webm|mov)(\?|#|$)/i.test(u)) return { k: "video", src: u };
+  return { k: "img", src: imgUrl(u) };
+}
+function mediaHTML(u) {
+  const m = mediaKind(u);
+  if (!m) return `<span class="mmedia empty"><img src="${attr(fallback())}" alt=""></span>`;
+  if (!/^(https:|images\/|data:image\/)/i.test(m.src)) return `<span class="mmedia empty"><img src="${attr(fallback())}" alt=""></span>`;
+  if (m.k === "video") return `<button type="button" class="mmedia" data-full="video" data-src="${attr(m.src)}" title="Click to enlarge"><video src="${attr(m.src)}" muted loop autoplay playsinline></video></button>`;
+  if (m.k === "yt") return `<button type="button" class="mmedia play" data-full="frame" data-src="${attr(m.src)}" title="Play clip"><img src="${attr(m.thumb)}" alt="" loading="lazy"></button>`;
+  if (m.k === "frame") return `<button type="button" class="mmedia play noimg" data-full="frame" data-src="${attr(m.src)}" title="Play clip"></button>`;
+  if (m.k === "link") return `<a class="mmedia play noimg" href="${attr(m.src)}" target="_blank" rel="noopener" title="Open clip"></a>`;
+  return `<button type="button" class="mmedia" data-full="img" data-src="${attr(m.src)}" title="Click to enlarge"><img src="${attr(m.src)}" alt="" loading="lazy"></button>`;
+}
+function extraRows(t) { return String(t || "").split("\n").map(l => l.match(/^\s*([^:]+?)\s*:\s*(.+)$/)).filter(Boolean).map(m => [m[1], m[2]]); }
 function entryList(list, title, opts = {}) {
-  const items = (list || []).filter(x => x && (x.name || x.desc || x.image));
+  const items = (list || []).filter(x => x && Object.values(x).some(v => String(v || "").trim()));
   if (!items.length && opts.hideEmpty) return "";
-  const box = x => `<div class="box">${opts.images && x.image ? `<img class="thumb" src="${attr(imgUrl(x.image))}" alt="" loading="lazy">` : ""}<div class="box-title">${inline(esc(x.name) || "___")}</div>${md(x.desc || "")}</div>`;
+  const stats = STAT_SETS[opts.stats] || [];
+  const box = x => {
+    const rows = [...stats.map(([k, l]) => [l, x[k] || "___"]), ...extraRows(x.extra)];
+    const head = `<div class="box-title">${inline(esc(x.name) || "___")}</div>` +
+      (rows.length ? `<dl class="mstats">${rows.map(([l, v]) => `<div><dt>${esc(l)}</dt><dd>${inline(esc(v))}</dd></div>`).join("")}</dl>` : "");
+    return `<div class="box${opts.media ? " move" : ""}">` +
+      (opts.media ? `<div class="move-top">${mediaHTML(x.image)}<div class="move-head">${head}</div></div>` : head) +
+      `${x.desc ? `<div class="mdesc">${md(x.desc)}</div>` : ""}</div>`;
+  };
   const body = !items.length ? `<p><span class="ph">___</span></p>`
     : opts.grid ? `<div class="grid2">${items.map(box).join("")}</div>`
     : `<div class="passives">${items.map(box).join("")}</div>`;
   return `<h2 id="${slug(title)}">${esc(title)}</h2>${body}`;
+}
+function openLightbox(kind, src) {
+  const ov = document.createElement("div");
+  ov.className = "lightbox";
+  ov.innerHTML = `<div class="lb-in panel">${kind === "img" ? `<img src="${attr(src)}" alt="">` : kind === "video" ? `<video src="${attr(src)}" controls autoplay loop playsinline></video>` : `<iframe src="${attr(src)}" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen></iframe>`}<button type="button" class="btn lb-x">Close</button></div>`;
+  const close = () => { ov.remove(); document.removeEventListener("keydown", esc2); };
+  const esc2 = e => { if (e.key === "Escape") close(); };
+  ov.addEventListener("click", e => { if (e.target === ov || e.target.closest(".lb-x")) close(); });
+  document.addEventListener("keydown", esc2);
+  document.body.appendChild(ov);
 }
 function pageActions(id) {
   const a = [`<button class="act" data-share title="Copy link">${ICON.share}<span>Share</span></button>`];
@@ -360,7 +403,7 @@ function renderBody(p) {
   return `<div class="md">${md(p.body)}</div>`;
 }
 function charTabs(p) {
-  const sets = [["Moves", p.moves, { grid: true, images: true }], ["Combos", p.combos, {}], ["Ultimate", p.ultimates, {}], ["Ultimate Variants", p.variants, { hideEmpty: true }]]
+  const sets = [["Moves", p.moves, { grid: true, media: true, stats: "move" }], ["Combos", p.combos, { media: true, stats: "combo" }], ["Ultimate", p.ultimates, { media: true, stats: "move" }], ["Ultimate Variants", p.variants, { grid: true, media: true, stats: "move" }]]
     .map(([t, list, o]) => [t, entryList(list, t, o).replace(/^<h2[^>]*>.*?<\/h2>/, "")]).filter(([, h]) => h);
   return `<div class="tabs"><div class="tab-btns" role="tablist">${sets.map(([t], i) => `<button type="button" role="tab" class="${i ? "" : "on"}">${esc(t)}</button>`).join("")}</div>` +
     sets.map(([, h], i) => `<div class="tab-pane${i ? "" : " on"}">${h}</div>`).join("") + `</div>`;
@@ -505,7 +548,7 @@ function setTheme(t) {
 
 // ---------- search ----------
 function pageText(p) {
-  return [p.title, p.subtitle, p.intro, p.body, ...LIST_KEYS.flatMap(k => (p[k] || []).map(x => [x.name, x.desc, x.label, x.value].join(" ")))].join(" ").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
+  return [p.title, p.subtitle, p.intro, p.body, ...LIST_KEYS.flatMap(k => (p[k] || []).map(x => [x.name, x.desc, x.label, x.value, x.input, x.extra].join(" ")))].join(" ").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
 }
 function search(q) {
   const terms = q.toLowerCase().split(/\s+/).filter(Boolean);
@@ -691,7 +734,7 @@ function pageLines(state) {
   out.push(`Game: ${d.game || ""}  Type: ${d.type || "article"}${d.hidden ? "  (not in menu)" : ""}`);
   if (d.image) out.push(`Picture: ${d.image}`);
   if (d.intro) out.push("", ...String(d.intro).split("\n"));
-  for (const k of LIST_KEYS) (d[k] || []).forEach(x => out.push(`[${k}] ${[x.name || x.label, x.value, x.desc, x.image].filter(Boolean).join(" — ")}`));
+  for (const k of LIST_KEYS) (d[k] || []).forEach(x => out.push(`[${k}] ${[x.name || x.label, x.value, x.input, x.damage, x.cooldown, x.desc, x.image, x.extra].filter(Boolean).join(" — ")}`));
   if (d.body) out.push("", ...String(d.body).split("\n"));
   return out;
 }
@@ -833,13 +876,14 @@ function exportContent() {
 }
 
 // ---------- editor ----------
+const MOVE_FIELDS = [["name", "Name"], ["input", "Input (how to use it)"], ["damage", "Damage"], ["cooldown", "Cooldown"], ["desc", "Description", "ta"], ["image", "Picture or clip link (YouTube, Streamable, Medal, GIF, MP4)"], ["extra", "Extra rows, one per line: Label: value", "ta"]];
 const LIST_FIELDS = {
   info: { title: "Infobox rows", fields: [["label", "Label"], ["value", "Value"]] },
-  passives: { title: "Passives", fields: [["name", "Name"], ["desc", "Description", "ta"]] },
-  moves: { title: "Moves (shown in a 2×2 grid)", fields: [["name", "Name"], ["desc", "Description", "ta"], ["image", "Picture link (optional)"]] },
-  combos: { title: "Combos", fields: [["name", "Name"], ["desc", "Description", "ta"]] },
-  ultimates: { title: "Ultimate", fields: [["name", "Name"], ["desc", "Description", "ta"]] },
-  variants: { title: "Ultimate variants", fields: [["name", "Name"], ["desc", "Description", "ta"]] }
+  passives: { title: "Passives", fields: [["name", "Name"], ["desc", "Description", "ta"], ["extra", "Extra rows, one per line: Label: value", "ta"]] },
+  moves: { title: "Moves (shown in a 2×2 grid)", fields: MOVE_FIELDS },
+  combos: { title: "Combos", fields: [["name", "Name"], ["input", "Inputs (the sequence)"], ["damage", "Damage"], ["desc", "Description", "ta"], ["image", "Picture or clip link"], ["extra", "Extra rows, one per line: Label: value", "ta"]] },
+  ultimates: { title: "Ultimate", fields: MOVE_FIELDS },
+  variants: { title: "Ultimate variants (kept separate from combos)", fields: MOVE_FIELDS }
 };
 const HELP = [
   ["## Heading", "Section heading (### for smaller)"],
@@ -1007,6 +1051,8 @@ document.addEventListener("click", e => {
     [...tabs.querySelectorAll(":scope > .tab-pane")].forEach((x, k) => x.classList.toggle("on", k === i));
     return;
   }
+  const mm = e.target.closest("[data-full]");
+  if (mm) { openLightbox(mm.dataset.full, mm.dataset.src); return; }
   if (e.target.closest("[data-share]")) {
     const url = location.href.split("#")[0] + "#/" + route();
     (navigator.clipboard ? navigator.clipboard.writeText(url) : Promise.reject()).then(() => toast("Link copied"), () => prompt("Copy this link:", url));

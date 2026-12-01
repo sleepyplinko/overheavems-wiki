@@ -177,7 +177,7 @@ const WIKI_PAGES = (() => {
     moves: [1, 2, 3, 4].map(() => ({ name: "___", desc: "PLACEHOLDER: move description.", image: "" })),
     combos: [{ name: "___", desc: "PLACEHOLDER: combo description." }],
     ultimates: [{ name: "___", desc: "PLACEHOLDER: ultimate description." }],
-    variants: [],
+    variants: [{ name: "___", desc: "PLACEHOLDER: variant description." }],
     body: ""
   }));
   jjvrMenu.slice(1).forEach(([id, title], i) => add({ id: "jjvr/" + id, game: "jjvr", order: i + 1, title, intro: ph }));
