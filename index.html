@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Overheavem's Wiki</title>
+<meta name="description" content="Community wiki for the Roblox VR games JuJutsuVR and GladiatorVR: characters, moves, items, mechanics, maps and update history.">
+<meta property="og:title" content="Overheavem's Wiki">
+<meta property="og:description" content="Community wiki for JuJutsuVR and GladiatorVR.">
+<meta name="theme-color" content="#131722">
+<link rel="icon" href="images/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <button class="menu-btn" id="menuBtn" aria-label="Menu">&#9776;</button>
+  <a class="brand" href="#/">Overheavem's Wiki</a>
+  <form class="search" id="searchForm" role="search">
+    <input id="searchInput" type="search" placeholder="Search the wiki" autocomplete="off" aria-label="Search">
+  </form>
+  <div class="admin-bar" id="adminBar" hidden></div>
+</header>
+<div class="layout">
+  <nav class="side" id="side"></nav>
+  <main class="main">
+    <div id="notice" class="notice" hidden></div>
+    <article id="page" class="page"></article>
+  </main>
+</div>
+<footer class="foot">
+  <span>Overheavem's Wiki</span>
+  <span id="footInfo"></span>
+  <a href="#/admin" id="adminLink">Admin sign-in</a>
+</footer>
+<script src="config.js"></script>
+<script src="content.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
