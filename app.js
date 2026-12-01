@@ -7,8 +7,8 @@ const TURNSTILE = String((typeof WIKI_CLOUD !== "undefined" && WIKI_CLOUD.turnst
 const GAMES = WIKI_GAMES;
 const FALLBACK_LIGHT = "images/FallbackPlaceholder.jpg", FALLBACK_DARK = "images/FallbackPlaceholder-dark.jpg";
 const fallback = () => document.documentElement.dataset.theme === "dark" ? FALLBACK_DARK : FALLBACK_LIGHT;
-const PAGE_DEFAULTS = { game: "wiki", type: "article", section: "", order: 50, image: "", accent: "", subtitle: "", intro: "", body: "", hidden: false };
-const LIST_KEYS = ["info", "passives", "moves", "combos", "ultimates", "variants"];
+const PAGE_DEFAULTS = { game: "wiki", type: "article", section: "", order: 50, image: "", accent: "", subtitle: "", intro: "", body: "", guide: "", hidden: false };
+const LIST_KEYS = ["info", "passives", "moves", "mvariants", "ultimates", "variants", "combos"];
 const SPECIAL = { recent: "Recent changes", users: "Users", ranks: "Ranks", random: "Random page", tools: "Tools", login: "Sign in", account: "Account" };
 const DEFAULT_RANKS = [
   { key: "member", name: "Member", color: "#6b7280", ord: 1, perms: ["edit", "create"] },
@@ -401,8 +401,11 @@ function renderBody(p) {
   return `<div class="md">${md(p.body)}</div>`;
 }
 function charTabs(p) {
-  const sets = [["Moves", p.moves, { grid: true, media: true, stats: "move", key: "mv" }], ["Combos", p.combos, { media: true, stats: "combo", key: "cb" }], ["Ultimate", p.ultimates, { media: true, stats: "move", key: "ul" }], ["Ultimate Variants", p.variants, { grid: true, media: true, stats: "move", key: "va" }]]
+  const sets = [["Moves", p.moves, { grid: true, media: true, stats: "move", key: "mv" }], ["Variants", p.mvariants, { grid: true, media: true, stats: "move", key: "nv" }],
+    ["Ultimate", p.ultimates, { grid: true, media: true, stats: "move", key: "ul" }], ["Ultimate Variants", p.variants, { grid: true, media: true, stats: "move", key: "va" }],
+    ["Combos", p.combos, { grid: true, media: true, stats: "combo", key: "cb" }]]
     .map(([t, list, o]) => [t, entryList(list, t, o).replace(/^<h2[^>]*>.*?<\/h2>/, "")]).filter(([, h]) => h);
+  sets.push(["Guide", p.guide ? `<div class="guide" id="guide">${md(p.guide)}</div>` : `<p><span class="ph">___</span></p>`]);
   return `<div class="tabs"><div class="tab-btns" role="tablist">${sets.map(([t], i) => `<button type="button" role="tab" class="${i ? "" : "on"}">${esc(t)}</button>`).join("")}</div>` +
     sets.map(([, h], i) => `<div class="tab-pane${i ? "" : " on"}">${h}</div>`).join("") + `</div>`;
 }
@@ -418,10 +421,10 @@ function roster(p) {
 }
 function quickLinks(p) {
   const has = x => x && Object.values(x).some(v => String(v || "").trim());
-  const groups = [["Passives", p.passives, "pa"], ["Moves", p.moves, "mv"], ["Combos", p.combos, "cb"], ["Ultimate", p.ultimates, "ul"], ["Ultimate Variants", p.variants, "va"]]
+  const groups = [["Passives", p.passives, "pa"], ["Moves", p.moves, "mv"], ["Variants", p.mvariants, "nv"], ["Ultimate", p.ultimates, "ul"], ["Ultimate Variants", p.variants, "va"], ["Combos", p.combos, "cb"]]
     .map(([t, list, k]) => [t, (list || []).filter(has), k]).filter(([, l]) => l.length);
-  if (!groups.length) return "";
-  return `<nav class="quick" aria-label="On this page">${groups.map(([t, l, k]) => `<h4>${esc(t)}</h4>${l.map((x, i) => `<a href="#" data-jump="${k}-${i}">${inline(esc(x.name) || "___")}</a>`).join("")}`).join("")}</nav>`;
+  if (!groups.length && !p.guide) return "";
+  return `<nav class="quick" aria-label="On this page">${groups.map(([t, l, k]) => `<h4>${esc(t)}</h4>${l.map((x, i) => `<a href="#" data-jump="${k}-${i}">${inline(esc(x.name) || "___")}</a>`).join("")}`).join("")}${p.guide ? `<h4>Guide</h4><a href="#" data-jump="guide">Guide</a>` : ""}</nav>`;
 }
 function renderCharacter(p, opts = {}) {
   const info = (p.info || []).filter(r => r && (r.label || r.value));
@@ -554,7 +557,7 @@ function setTheme(t) {
 
 // ---------- search ----------
 function pageText(p) {
-  return [p.title, p.subtitle, p.intro, p.body, ...LIST_KEYS.flatMap(k => (p[k] || []).map(x => [x.name, x.desc, x.label, x.value, x.input, x.extra].join(" ")))].join(" ").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
+  return [p.title, p.subtitle, p.intro, p.body, ...LIST_KEYS.flatMap(k => (p[k] || []).map(x => [x.name, x.desc, x.label, x.value, x.extra].join(" "))), p.guide].join(" ").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
 }
 function search(q) {
   const terms = q.toLowerCase().split(/\s+/).filter(Boolean);
@@ -741,6 +744,7 @@ function pageLines(state) {
   if (d.image) out.push(`Picture: ${d.image}`);
   if (d.intro) out.push("", ...String(d.intro).split("\n"));
   for (const k of LIST_KEYS) (d[k] || []).forEach(x => out.push(`[${k}] ${[x.name || x.label, x.value, x.damage, x.windup, x.cooldown, x.stun, x.blockable, x.ragdoll, x.desc, x.image, x.extra].filter(Boolean).join(" — ")}`));
+  if (d.guide) out.push("", "[guide]", ...String(d.guide).split("\n"));
   if (d.body) out.push("", ...String(d.body).split("\n"));
   return out;
 }
@@ -889,6 +893,7 @@ const LIST_FIELDS = {
   moves: { title: "Moves (shown in a 2×2 grid)", fields: MOVE_FIELDS },
   combos: { title: "Combos", fields: MOVE_FIELDS },
   ultimates: { title: "Ultimate", fields: MOVE_FIELDS },
+  mvariants: { title: "Variants (of normal moves)", fields: MOVE_FIELDS },
   variants: { title: "Ultimate variants (kept separate from combos)", fields: MOVE_FIELDS }
 };
 const HELP = [
@@ -981,7 +986,7 @@ function renderEditor(id, isNew) {
             : `<label class="fl${wide}">${small}<input data-li="${k}" data-i="${i}" data-f="${f}" placeholder="${small ? "___" : label}" value="${attr(it[f])}"></label>`;
         }).join("")}</div>
           <div class="ctl"><button class="btn" type="button" data-mv="-1" data-l="${k}" data-i="${i}" title="Move up">↑</button><button class="btn" type="button" data-mv="1" data-l="${k}" data-i="${i}" title="Move down">↓</button><button class="btn bad" type="button" data-rm="1" data-l="${k}" data-i="${i}" title="Remove">×</button></div></div>`).join("") + `</div>`;
-    }).join("");
+    }).join("") + `<label class="f"><span>Guide (tab 6; tips, how to play, combos explained; full formatting works)</span><textarea data-k="guide" style="min-height:140px">${esc(d.guide || "")}</textarea></label>`;
   };
   charFields(); preview();
 
@@ -1023,7 +1028,7 @@ function renderEditor(id, isNew) {
     if (isNew && pages.has(newId)) { m.className = "msg err"; m.textContent = "A page with that address already exists."; return; }
     const data = normalize(d, newId); delete data.id;
     LIST_KEYS.forEach(k => { data[k] = data[k].filter(x => Object.values(x).some(v => String(v).trim())); });
-    if (data.type !== "character") LIST_KEYS.forEach(k => delete data[k]);
+    if (data.type !== "character") { LIST_KEYS.forEach(k => delete data[k]); delete data.guide; }
     m.className = "msg"; m.textContent = "Saving…";
     try {
       await api("/api/pages/" + newId, { method: "PUT", body: { data, created: isNew, summary: $("#summary").value.trim() } });

@@ -176,8 +176,10 @@ const WIKI_PAGES = (() => {
     passives: [{ name: "___", desc: "PLACEHOLDER: passive description." }],
     moves: [1, 2, 3, 4].map(() => ({ name: "___", desc: "PLACEHOLDER: move description.", image: "" })),
     combos: [{ name: "___", desc: "PLACEHOLDER: combo description." }],
+    mvariants: [{ name: "___", desc: "PLACEHOLDER: variant description." }],
     ultimates: [{ name: "___", desc: "PLACEHOLDER: ultimate description." }],
-    variants: [{ name: "___", desc: "PLACEHOLDER: variant description." }],
+    variants: [{ name: "___", desc: "PLACEHOLDER: ultimate variant description." }],
+    guide: "PLACEHOLDER: how to play this character.",
     body: ""
   }));
   jjvrMenu.slice(1).forEach(([id, title], i) => add({ id: "jjvr/" + id, game: "jjvr", order: i + 1, title, intro: ph }));
