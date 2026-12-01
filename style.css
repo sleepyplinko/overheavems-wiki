@@ -51,7 +51,7 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
 .topbar { display: flex; align-items: center; gap: 14px; padding: 10px 14px; flex-wrap: wrap; position: relative; z-index: 2; }
 .brand { display: flex; align-items: center; gap: 10px; color: var(--text); white-space: nowrap; }
 .brand:hover { text-decoration: none; }
-.brand img { width: 44px; height: 44px; }
+.brand img { width: 46px; height: 46px; object-fit: contain; }
 .brand span { font-size: 21px; -webkit-text-stroke: var(--bold) var(--bold-color); paint-order: stroke fill; }
 .game-tabs { display: flex; gap: 4px; overflow-x: auto; }
 .game-tabs button { font: inherit; cursor: pointer; background: none; }
@@ -330,7 +330,6 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
   --missing: #fca5a5;
   --page-bg: #15171c;
 }
-[data-theme="dark"] .brand img { filter: invert(0.88); }
 [data-theme="dark"] .callout.warning { border-left-color: #f59e0b; }
 [data-theme="dark"] .msg.err { color: #fca5a5; }
 [data-theme="dark"] .msg.ok { color: #86efac; }
