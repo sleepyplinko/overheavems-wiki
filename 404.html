@@ -1,7 +1,5 @@
 <!doctype html><meta charset="utf-8"><title>Overheavem's Wiki</title>
 <script>
-// Send old-style paths (/pdatracker-style links, typed URLs) to the hash route.
-var base = location.pathname.split("/").filter(Boolean)[0] || "";
-var rest = location.pathname.split("/").filter(Boolean).slice(1).join("/");
-location.replace("/" + (base ? base + "/" : "") + "#/" + rest);
+// Send typed paths like /jjvr/gojo to the page's address (/#/jjvr/gojo).
+location.replace("/#/" + location.pathname.replace(/^\/+|\/+$/g, ""));
 </script>
