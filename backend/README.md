@@ -1,7 +1,7 @@
 # Overheavem's Wiki backend (free Cloudflare Worker)
 
-This stores everything edited in the site's **ADMIN** panel: page edits, new pages,
-deletions, the site notice, and the change history with undo. It fits in Cloudflare's
+This runs the wiki's accounts, ranks and permissions, and stores every page edit,
+the site notice and the full change history with undo. It fits in Cloudflare's
 free plan, and everything is done on the Cloudflare website, so there's nothing to install.
 
 Without it, the site still works: it shows the built-in pages from `content.js`.
@@ -18,15 +18,18 @@ Without it, the site still works: it shows the built-in pages from `content.js`.
 3. Back on the Worker's page: **Bindings → Add binding → D1 database**.
    Set the variable name to `DB` (exactly that) and the database to `wiki`. Save and deploy.
 
-## 3. Admin logins
+## 3. Owner account and settings
 Worker → **Settings → Variables and Secrets → Add**:
-- `ADMIN_KEYS` (type **Secret**): `name=password`, with several separated by commas,
-  e.g. `Gabe=some-long-password,wckadoo=another-password`. Passwords need 8+ characters.
-  To remove someone, take them out of this list: they're signed out right away.
+- `OWNERS` (Text): your wiki username(s), comma separated, e.g. `Gabewant`. When you
+  create an account with that name on the site, it's a **Bureaucrat** automatically and can't be
+  demoted or blocked. Create your account soon after setting this, so nobody else takes the name.
 - `DISCORD_WEBHOOK` (**Secret**, optional): a Discord webhook URL. Every edit, delete
   and undo posts a short line there.
 - `SITE_URL` (Text, optional): the wiki's address, e.g. `https://yourdomain.com`,
   so the Discord messages link to the page.
+- `TURNSTILE_SECRET` (**Secret**, optional, recommended): stops bots making accounts.
+  Cloudflare → **Turnstile → Add widget** (add your wiki's domain), copy the **Secret key**
+  here and the **Site key** into `turnstile` in [`../config.js`](../config.js).
 
 Deploy.
 
@@ -41,15 +44,22 @@ Put the Worker's address in [`../config.js`](../config.js):
     api: "https://api.yourdomain.com"
 
 Commit. Opening `https://api.yourdomain.com/api` in a browser should show `{"ok":true,...}`.
-Then sign in on the site: footer → **Admin sign-in**.
+Then create your account on the site (the person icon, bottom left) with the name you put in `OWNERS`.
+
+## How accounts and ranks work
+- Anyone can create an account (3 per connection per hour) and starts as **Member**.
+- Default ranks: Member → Moderator → Administrator → Bureaucrat. The **Ranks** page on the site
+  shows what each can do; Bureaucrats can tick/untick permissions, rename, recolour, add and remove ranks.
+- Ranks are given on the **Users** page. People can only change, block or promote users below
+  their own rank (owners can change anyone).
+- Pages can be locked so only a rank and up can edit them (editor → "Who can edit this page").
+- Every change is public in **Recent changes**, with a diff and **Undo** (for ranks that can undo).
 
 ## Notes
 - Edits show up for everyone within about 20 seconds.
-- Every change is logged. **ADMIN → Recent changes → Undo** puts a page back the way it
-  was before that change, including bringing deleted pages back.
 - Undoing the first edit of a built-in page returns it to the `content.js` version.
-- **ADMIN → Export content.js** downloads every page as a fresh `content.js` (a backup
-  you can commit to the repo).
+- **Tools → Export content.js** downloads every page as a fresh `content.js` (a backup).
 - Pictures are added by link (any `https://` image address).
-- Sign-in is limited to 10 tries per connection per 10 minutes. Sessions last 60 days.
+- Passwords are stored salted and hashed (PBKDF2). Sign-in is limited to 10 tries per connection
+  per 10 minutes. Sessions last 90 days; changing your password signs out other devices.
 - To update the backend later, paste the new `worker.js` into the editor again and deploy.

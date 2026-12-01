@@ -1,13 +1,22 @@
-// Overheavem's Wiki: site code (router, page renderer, search, admin panel).
+// Overheavem's Wiki: site code (data, renderer, layout, accounts, ranks, editor).
 (() => {
 "use strict";
 
 const API = String((typeof WIKI_CLOUD !== "undefined" && WIKI_CLOUD.api) || "").replace(/\/+$/, "");
+const TURNSTILE = String((typeof WIKI_CLOUD !== "undefined" && WIKI_CLOUD.turnstile) || "");
 const GAMES = WIKI_GAMES;
 const FALLBACK = "images/FallbackPlaceholder.jpg";
-const RANKS = { bureaucrat: "#ef4444", administrator: "#f97316", admin: "#f97316", moderator: "#a855f7" };
-const PAGE_DEFAULTS = { game: "wiki", type: "article", section: "", order: 50, image: "", accent: "", intro: "", body: "", hidden: false };
+const PAGE_DEFAULTS = { game: "wiki", type: "article", section: "", order: 50, image: "", accent: "", subtitle: "", intro: "", body: "", hidden: false };
 const LIST_KEYS = ["info", "passives", "moves", "combos", "ultimates", "variants"];
+const SPECIAL = { recent: "Recent changes", users: "Users", ranks: "Ranks", random: "Random page", tools: "Tools", login: "Sign in", account: "Account" };
+const DEFAULT_RANKS = [
+  { key: "member", name: "Member", color: "#6b7280", ord: 1, perms: ["edit", "create"] },
+  { key: "moderator", name: "Moderator", color: "#a855f7", ord: 2, perms: ["edit", "create", "delete", "undo", "lock", "block"] },
+  { key: "administrator", name: "Administrator", color: "#f97316", ord: 3, perms: ["edit", "create", "edit_main", "delete", "undo", "lock", "notice", "block", "assign"] },
+  { key: "bureaucrat", name: "Bureaucrat", color: "#ef4444", ord: 4, perms: ["edit", "create", "edit_main", "delete", "undo", "lock", "notice", "block", "assign", "ranks"] }
+];
+const DEFAULT_PERMS = [["edit", "Edit pages"], ["create", "Create pages"], ["edit_main", "Edit the main page"], ["delete", "Delete pages"], ["undo", "Undo changes"],
+  ["lock", "Lock pages to a rank"], ["notice", "Change the site notice"], ["block", "Block users"], ["assign", "Change users' ranks"], ["ranks", "Edit ranks and permissions"]];
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -19,13 +28,29 @@ const store = {
 };
 const gameById = id => GAMES.find(g => g.id === id) || GAMES[GAMES.length - 1];
 const fmtDate = t => t ? new Date(t * 1000).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "";
+const ago = t => {
+  if (!t) return "";
+  const s = Math.max(1, Math.floor(Date.now() / 1000 - t));
+  const u = [[31536000, "year"], [2592000, "month"], [604800, "week"], [86400, "day"], [3600, "hour"], [60, "minute"], [1, "second"]].find(([n]) => s >= n);
+  const n = Math.floor(s / u[0]); return `${n} ${u[1]}${n === 1 ? "" : "s"} ago`;
+};
+const ICON = {
+  share: '<svg viewBox="0 0 24 24"><path d="M14 5l7 7-7 7M21 12H9a6 6 0 0 0-6 6"/></svg>',
+  edit: '<svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>',
+  source: '<svg viewBox="0 0 24 24"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5"/></svg>',
+  history: '<svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></svg>',
+  lock: '<svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>',
+  up: '<svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg>'
+};
 
 // ---------- data ----------
 const seed = new Map(WIKI_PAGES.map(p => [p.id, p]));
-let server = new Map();          // id -> { data, deleted, updated, by }
-let site = { notice: "" };
+let server = new Map();          // id -> { data, deleted, lock, updated, by }
+let site = { notice: "", background: "" };
 let pages = new Map();
-let admin = store.get("ow_admin"); // { token, name }
+let session = store.get("ow_session"); // { token, name }
+let me = null;                        // { name, rank, perms, blocked, blockNote, owner }
+let ranks = DEFAULT_RANKS, permDefs = DEFAULT_PERMS;
 
 function normalize(p, id) {
   const out = Object.assign({}, PAGE_DEFAULTS, p || {});
@@ -44,31 +69,53 @@ function rebuild() {
 }
 function applyServer(j) {
   server = new Map((j.pages || []).map(r => [r.id, r]));
-  site = Object.assign({ notice: "" }, j.site || {});
+  site = Object.assign({ notice: "", background: "" }, j.site || {});
   rebuild();
 }
 
 async function api(path, opts = {}) {
-  if (!API) throw new Error("The backend isn't set up yet (config.js).");
+  if (!API) throw new Error("The wiki's server isn't connected yet.");
   const headers = { "Content-Type": "application/json" };
-  if (admin && admin.token) headers.Authorization = "Bearer " + admin.token;
+  if (session && session.token) headers.Authorization = "Bearer " + session.token;
   let res;
   try { res = await fetch(API + path, { method: opts.method || "GET", headers, body: opts.body ? JSON.stringify(opts.body) : undefined, cache: "no-store" }); }
   catch { throw new Error("Couldn't reach the server."); }
   let j = {}; try { j = await res.json(); } catch {}
   if (!res.ok) {
-    if (res.status === 401 && admin && path.startsWith("/api/admin/")) signOutLocal();
+    if (res.status === 401 && session && !path.startsWith("/api/login")) signOutLocal();
     throw new Error(j.error || "Server error (" + res.status + ").");
   }
   return j;
 }
-async function loadServer(fresh) {
+async function loadServer() {
   if (!API) return;
-  try {
-    const j = await api("/api/pages" + (fresh ? "?t=" + Date.now() : ""));
-    applyServer(j); store.set("ow_cache", j);
-  } catch (e) { console.warn("[wiki]", e.message); }
+  try { const j = await api("/api/pages?t=" + Date.now()); applyServer(j); store.set("ow_cache", j); }
+  catch (e) { console.warn("[wiki]", e.message); }
 }
+async function loadRanks() {
+  if (!API) return;
+  try { const j = await api("/api/ranks"); ranks = j.ranks; permDefs = j.perms; store.set("ow_ranks", j); } catch {}
+}
+async function loadMe() {
+  if (!API || !session) { me = null; return; }
+  try { const j = await api("/api/me"); me = j.user; if (!me) signOutLocal(); } catch { }
+}
+function signOutLocal() { session = null; me = null; store.del("ow_session"); renderRail(); }
+
+// ---------- permissions ----------
+const rankOf = key => ranks.find(r => r.key === key) || { key, name: key || "Member", color: "#6b7280", ord: 1, perms: [] };
+const rankBadge = key => { const r = rankOf(key); return `<span class="rank" style="background:${esc(r.color)}">${esc(r.name)}</span>`; };
+const can = p => !!me && !me.blocked && me.perms.includes(p);
+const myOrd = () => me ? rankOf(me.rank).ord : 0;
+function lockOf(id) { const r = server.get(id); return r && r.lock ? r.lock : ""; }
+function canEdit(id) {
+  if (!me || me.blocked) return false;
+  const lock = lockOf(id);
+  if (lock && rankOf(lock).ord > myOrd()) return false;
+  if (id === "home") return can("edit_main");
+  return pages.has(id) ? can("edit") : can("create");
+}
+const userLink = name => `<a href="#/user/${encodeURIComponent(name)}">${esc(name)}</a>`;
 
 // ---------- markdown ----------
 const attr = esc;
@@ -89,6 +136,8 @@ function findPage(target) {
   return null;
 }
 function wikiLink(target, label) {
+  const sp = String(target).trim().toLowerCase();
+  if (SPECIAL[sp]) return `<a href="#/${sp}">${label || SPECIAL[sp]}</a>`;
   const id = findPage(target);
   const p = id && pages.get(id);
   const text = label || esc(p ? p.title : target);
@@ -200,11 +249,11 @@ function directive(kind, arg, inner) {
   }
   if (kind === "cards") {
     const items = inner.split("\n").map(l => l.match(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]\s*(\S+)?/)).filter(Boolean);
-    const withImg = items.some(([, t, , img]) => img || (findPage(t) && pages.get(findPage(t)).image));
+    const withImg = items.some(([, t, , img]) => { const id = findPage(t); const p = id && pages.get(id); return img || (p && (p.image || p.type === "character")); });
     return `<div class="cards${withImg ? "" : " text"}">` + items.map(([, t, l, img]) => {
       const id = findPage(t); const p = id && pages.get(id);
       const src = img || (p && p.image);
-      return `<a class="card" href="#/${attr(id || slug(t))}"${id ? "" : ' style="color:var(--bad)"'}>${withImg ? `<img src="${attr(imgUrl(src))}" alt="" loading="lazy">` : ""}<span>${inline(l || esc(p ? p.title : t))}</span></a>`;
+      return `<a class="card" href="#/${attr(id || slug(t))}"${id ? "" : ' style="color:var(--missing)"'}>${withImg ? `<img src="${attr(imgUrl(src))}" alt="" loading="lazy">` : ""}<span>${inline(l || esc(p ? p.title : t))}</span>${p && p.subtitle ? `<small>${esc(p.subtitle)}</small>` : ""}</a>`;
     }).join("") + `</div>`;
   }
   if (kind === "tabs") {
@@ -216,7 +265,7 @@ function directive(kind, arg, inner) {
     }
     return `<div class="tabs"><div class="tab-btns">${btn}</div>${pane}</div>`;
   }
-  if (kind === "columns") return `<div class="cols">` + inner.split(/^\+\+\+\s*$/m).map(c => `<div>${blocks(c)}</div>`).join("") + `</div>`;
+  if (kind === "columns") return `<div class="cols-md">` + inner.split(/^\+\+\+\s*$/m).map(c => `<div>${blocks(c)}</div>`).join("") + `</div>`;
   if (kind === "box") return `<div class="box">${arg ? `<div class="box-title">${inline(arg)}</div>` : ""}${blocks(inner)}</div>`;
   if (["note", "info", "warning", "danger"].includes(kind)) return `<div class="callout ${kind}">${arg ? `<b class="t">${inline(arg)}</b>` : ""}${blocks(inner)}</div>`;
   if (kind === "infobox") {
@@ -253,15 +302,15 @@ const md = src => sanitize(blocks(src));
 // ---------- page rendering ----------
 function crumbs(p) {
   const g = gameById(p.game);
-  const bits = [`<a href="#/">Home</a>`];
+  const bits = [];
   if (p.id !== g.id && pages.has(g.id)) bits.push(`<a href="#/${g.id}">${esc(g.name)}</a>`);
-  if (p.section && p.id !== g.id) bits.push(esc(p.section));
-  return p.id === "home" ? "" : `<div class="crumbs">${bits.join(" › ")}</div>`;
+  if (p.section) { const sid = findPage(g.id + "/" + slug(p.section)); bits.push(sid && sid !== p.id ? `<a href="#/${sid}">${esc(p.section)}</a>` : esc(p.section)); }
+  return bits.length ? `<div class="crumbs">${bits.join(" › ")}</div>` : "";
 }
 function entryList(list, title, opts = {}) {
   const items = (list || []).filter(x => x && (x.name || x.desc || x.image));
   if (!items.length && opts.hideEmpty) return "";
-  const box = x => `<div class="box">${opts.images && x.image ? `<img class="thumb" src="${attr(imgUrl(x.image))}" alt="" loading="lazy">` : ""}<div class="box-title acc">${inline(esc(x.name) || "___")}</div>${md(x.desc || "")}</div>`;
+  const box = x => `<div class="box">${opts.images && x.image ? `<img class="thumb" src="${attr(imgUrl(x.image))}" alt="" loading="lazy">` : ""}<div class="box-title">${inline(esc(x.name) || "___")}</div>${md(x.desc || "")}</div>`;
   const body = !items.length ? `<p><span class="ph">___</span></p>`
     : opts.grid ? `<div class="grid2">${items.map(box).join("")}</div>`
     : `<div class="passives">${items.map(box).join("")}</div>`;
@@ -270,50 +319,108 @@ function entryList(list, title, opts = {}) {
 function renderBody(p) {
   if (p.type !== "character") return `<div class="md">${md(p.body)}</div>`;
   const info = (p.info || []).filter(r => r && (r.label || r.value));
-  const box = `<aside class="infobox"><div class="ib-title">${esc(p.title)}</div><img src="${attr(imgUrl(p.image))}" alt="${attr(p.title)}">` +
+  const box = `<aside class="infobox"><div class="ib-title">${esc(p.title)}${p.subtitle ? `<span class="ib-sub">${esc(p.subtitle)}</span>` : ""}</div><img src="${attr(imgUrl(p.image))}" alt="${attr(p.title)}">` +
     (info.length ? `<table>${info.map(r => `<tr><th>${inline(esc(r.label))}</th><td>${inline(esc(r.value))}</td></tr>`).join("")}</table>` : "") + `</aside>`;
   return `<div class="md char">${box}` +
-    entryList(p.passives, "Passives") +
-    `<div class="clear"></div>` +
+    entryList(p.passives, "Passives") + `<div class="clear"></div>` +
     entryList(p.moves, "Moves", { grid: true, images: true }) +
     entryList(p.combos, "Combos") +
     entryList(p.ultimates, "Ultimate") +
     entryList(p.variants, "Ultimate Variants", { hideEmpty: true }) +
     (p.body ? md(p.body) : "") + `</div>`;
 }
+function pageActions(id) {
+  const a = [`<button class="act" data-share title="Copy link">${ICON.share}<span>Share</span></button>`];
+  if (pages.has(id)) {
+    if (canEdit(id)) a.push(`<a class="act" href="#/edit/${attr(id)}">${ICON.edit}<span>Edit</span></a>`);
+    else a.push(`<a class="act" href="#/edit/${attr(id)}">${ICON.source}<span>View source</span></a>`);
+    if (API) a.push(`<a class="act" href="#/history/${attr(id)}">${ICON.history}<span>History</span></a>`);
+  }
+  return a.join("");
+}
 function renderPage(p, opts = {}) {
-  const acc = p.accent || gameById(p.game).accent;
-  const r = server.get(p.id);
-  const edit = admin && !opts.preview ? `<a class="btn" href="#/edit/${attr(p.id)}">Edit</a>` : "";
-  return `<div style="--accent:${attr(acc)}">
-    <div class="page-head"><div>${crumbs(p)}<h1>${esc(p.title || "Untitled")}</h1></div>${edit}</div>
+  const accent = p.accent || "";
+  const lock = !opts.preview && lockOf(p.id);
+  return `<div${accent ? ` style="--accent-text:${attr(accent)}"` : ""}>
+    <div class="page-head"><div>${crumbs(p)}<h1>${esc(p.title || "Untitled")}</h1><div class="from">From Overheavem's Wiki${lock ? ` · <span class="lockmark">${ICON.lock.replace("<svg", '<svg style="width:12px;height:12px;vertical-align:-1px"')} ${esc(rankOf(lock).name)}+ can edit</span>` : ""}</div></div>
+      ${opts.preview ? "" : `<div class="actions">${pageActions(p.id)}</div>`}</div>
     ${p.intro ? `<div class="intro md">${md(p.intro)}</div>` : ""}
     ${renderBody(p)}
     <div class="clear"></div>
-    ${r && r.updated && !opts.preview ? `<div class="page-foot">Last edited ${esc(fmtDate(r.updated))}${r.by ? " by " + esc(r.by) : ""}</div>` : ""}
   </div>`;
 }
 
-// ---------- nav ----------
-function renderNav(current) {
-  const cur = current && pages.get(current);
-  $("#side").innerHTML = GAMES.map(g => {
-    const list = [...pages.values()].filter(p => p.game === g.id && !p.hidden && p.id !== g.id);
-    const secs = [...g.sections, ...new Set(list.map(p => p.section).filter(s => s && !g.sections.includes(s)))];
-    const hub = pages.has(g.id) ? `<a href="#/${g.id}" class="${current === g.id ? "on" : ""}">${esc(g.name)}</a>` : `<a>${esc(g.name)}</a>`;
-    const groups = secs.map(s => {
-      const ps = list.filter(p => p.section === s).sort((a, b) => a.order - b.order || a.title.localeCompare(b.title));
-      if (!ps.length) return "";
-      return `<h4>${esc(s)}</h4><ul>${ps.map(p => `<li><a href="#/${attr(p.id)}" class="${p.id === current ? "on" : ""}">${esc(p.title)}</a></li>`).join("")}</ul>`;
-    }).join("");
-    const open = !cur || cur.game === g.id || cur.id === "home" || g.id === "wiki";
-    return `<div class="game" style="--accent:${g.accent}">${hub}${open ? groups : ""}</div>`;
-  }).join("");
+// ---------- layout: rail, drawer, search, contents, sticky ----------
+function renderRail() {
+  const b = $("#adminBtn");
+  if (me) {
+    b.href = "#/account"; b.title = me.name; b.classList.add("me");
+    b.innerHTML = `<span style="width:28px;height:28px;border-radius:50%;display:grid;place-items:center;color:#fff;background:${esc(rankOf(me.rank).color)};border:1.5px solid #000">${esc(me.name[0].toUpperCase())}</span>`;
+  } else {
+    b.href = "#/login"; b.title = "Sign in"; b.classList.remove("me");
+    b.innerHTML = '<svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>';
+  }
+  $("#adminLink").textContent = me ? "Account" : "Sign in";
+  $("#adminLink").href = me ? "#/account" : "#/login";
 }
+function renderDrawer() {
+  const visible = [...pages.values()].filter(p => !p.hidden);
+  const nav = [["#/", "Main Page"], ["#/recent", "Recent changes"], ["#/random", "Random page"], ["#/users", "Users"], ["#/ranks", "Ranks"]];
+  if (me) nav.push(["#/new", "Create a page"], ["#/tools", "Tools"]); else nav.push(["#/login", "Sign in / Create account"]);
+  const cols = [`<div class="drawer-col"><h4>Navigation</h4>${nav.map(([h, t]) => `<a href="${h}">${t}</a>`).join("")}</div>`];
+  for (const g of GAMES) {
+    const list = visible.filter(p => p.game === g.id).sort((a, b) => a.order - b.order || a.title.localeCompare(b.title));
+    if (!list.length && !pages.has(g.id)) continue;
+    cols.push(`<div class="drawer-col"><h4>${esc(g.menu || g.name)}</h4>${pages.has(g.id) ? `<a href="#/${g.id}">${esc(g.name)} home</a>` : ""}${list.map(p => `<a href="#/${attr(p.id)}">${esc(p.title)}</a>`).join("")}</div>`);
+  }
+  $("#drawerCols").innerHTML = cols.join("");
+  $("#drawerStats").innerHTML = `<span>${pages.size} pages</span>`;
+}
+function closePops() { $("#drawer").hidden = true; $("#searchPop").hidden = true; $("#menuBtn").classList.remove("on"); $("#searchBtn").classList.remove("on"); }
+function toggleDrawer() {
+  const open = $("#drawer").hidden; closePops();
+  if (open) { renderDrawer(); $("#drawer").hidden = false; $("#menuBtn").classList.add("on"); }
+}
+function toggleSearch() {
+  const open = $("#searchPop").hidden; closePops();
+  if (open) { $("#searchPop").hidden = false; $("#searchBtn").classList.add("on"); $("#searchInput").focus(); liveSearch(); }
+}
+let liveSel = -1;
+function liveSearch() {
+  const q = $("#searchInput").value.trim();
+  liveSel = -1;
+  $("#searchLive").innerHTML = q ? search(q).slice(0, 8).map(x => `<a href="#/${attr(x.p.id)}"><b>${esc(x.p.title)}</b><small>${esc(gameById(x.p.game).name)}${x.p.subtitle ? " · " + esc(x.p.subtitle) : ""}</small></a>`).join("") || `<small style="padding:6px 10px;display:block">No pages found. Press Enter to search everything.</small>` : "";
+}
+let tocObs, stickyObs;
+function renderSide(p) {
+  const col = $("#tocCol");
+  if (tocObs) tocObs.disconnect(); if (stickyObs) stickyObs.disconnect();
+  $("#sticky").hidden = true;
+  if (!p) { col.innerHTML = ""; return; }
+  const r = server.get(p.id);
+  const heads = [...document.querySelectorAll("#page .md h2[id], #page .md h3[id]")];
+  col.innerHTML = (r && r.updated ? `<div class="toc"><h4>Last modified</h4><div class="meta">${esc(ago(r.updated))}${r.by ? " by " + userLink(r.by) : ""}</div></div>` : "") +
+    (heads.length ? `<nav class="toc"><a href="#" data-top style="margin-bottom:4px">↑ Back to top</a><h4>Contents</h4>${heads.map(h => `<a href="#/${attr(p.id)}#${attr(h.id)}" data-to="${attr(h.id)}" class="${h.tagName === "H3" ? "l3" : ""}">${esc(h.textContent)}</a>`).join("")}</nav>` : "");
+  if (heads.length && "IntersectionObserver" in window) {
+    tocObs = new IntersectionObserver(es => es.forEach(e => {
+      if (!e.isIntersecting) return;
+      col.querySelectorAll("a[data-to]").forEach(a => a.classList.toggle("on", a.dataset.to === e.target.id));
+    }), { rootMargin: "0px 0px -70% 0px" });
+    heads.forEach(h => tocObs.observe(h));
+  }
+  const h1 = document.querySelector("#page .page-head h1");
+  if (h1 && "IntersectionObserver" in window) {
+    $("#stickyTitle").textContent = p.title;
+    $("#stickyActions").innerHTML = pageActions(p.id);
+    stickyObs = new IntersectionObserver(([e]) => { $("#sticky").hidden = e.isIntersecting || e.boundingClientRect.top > 0; });
+    stickyObs.observe(h1);
+  }
+}
+function toast(t) { const el = $("#toast"); el.textContent = t; el.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => el.hidden = true, 1800); }
 
 // ---------- search ----------
 function pageText(p) {
-  return [p.title, p.intro, p.body, ...LIST_KEYS.flatMap(k => (p[k] || []).map(x => [x.name, x.desc, x.label, x.value].join(" ")))].join(" ").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
+  return [p.title, p.subtitle, p.intro, p.body, ...LIST_KEYS.flatMap(k => (p[k] || []).map(x => [x.name, x.desc, x.label, x.value].join(" ")))].join(" ").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
 }
 function search(q) {
   const terms = q.toLowerCase().split(/\s+/).filter(Boolean);
@@ -335,122 +442,294 @@ function search(q) {
 // ---------- routing ----------
 let dirty = false;
 const route = () => decodeURIComponent(location.hash.replace(/^#\/?/, "").split("#")[0]) || "home";
-function show(html, title) {
+function show(html, title, page) {
   $("#page").innerHTML = html;
-  document.title = title ? title + " | Overheavem's Wiki" : "Overheavem's Wiki";
+  document.title = title ? title + " - Overheavem's Wiki" : "Overheavem's Wiki";
+  renderSide(page || null);
 }
+const head = (t, extra = "") => `<div class="page-head"><div><h1>${esc(t)}</h1><div class="from">Overheavem's Wiki</div></div>${extra}</div>`;
+const needServer = () => API ? "" : `<div class="callout warning"><b class="t">Server not connected</b><p>Accounts, editing and history need the wiki's server (see <code>backend/README.md</code>). Until then the site shows the built-in pages.</p></div>`;
+
 function render() {
-  document.body.classList.remove("nav-open");
+  closePops();
   const r = route();
   $("#notice").hidden = !site.notice;
   $("#notice").innerHTML = site.notice ? md(site.notice) : "";
-  renderAdminBar();
-  if (r === "admin") { renderNav(); return renderAdmin(); }
-  if (r.startsWith("edit/")) { renderNav(r.slice(5)); return renderEditor(r.slice(5), false); }
-  if (r === "new" || r.startsWith("new/")) { renderNav(); return renderEditor(r.slice(4), true); }
+  $("#bg").style.backgroundImage = site.background ? `url("${String(site.background).replace(/["\\]/g, "")}")` : "";
+  renderRail();
+  if (r === "random") { const list = [...pages.keys()].filter(id => id !== "home"); location.replace("#/" + list[Math.floor(Math.random() * list.length)]); return; }
+  if (r === "login") return renderLogin();
+  if (r === "account") return renderAccount();
+  if (r === "recent") return renderChanges();
+  if (r === "users") return renderUsers();
+  if (r === "ranks") return renderRanks();
+  if (r === "tools") return renderTools();
+  if (r.startsWith("user/")) return renderUser(r.slice(5));
+  if (r.startsWith("history/")) return renderChanges(r.slice(8));
+  if (r.startsWith("change/")) return renderChange(+r.slice(7));
+  if (r.startsWith("edit/")) return renderEditor(r.slice(5), false);
+  if (r === "new" || r.startsWith("new/")) return renderEditor(r.slice(4), true);
   if (r.startsWith("search/")) {
-    renderNav();
     const q = r.slice(7);
-    $("#searchInput").value = q;
     const res = search(q);
-    return show(`<div class="page-head"><h1>Search: ${esc(q)}</h1></div><div class="results">` +
-      (res.length ? res.map(x => `<a class="res" href="#/${attr(x.p.id)}"><b>${esc(x.p.title)}</b> <small>${esc(gameById(x.p.game).name)}${x.p.section ? " › " + esc(x.p.section) : ""}</small><small>${esc(x.snip.trim().slice(0, 190))}</small></a>`).join("") : `<p>No pages found.</p>`) +
-      (admin ? `<p><a class="btn" href="#/new/${attr(slug(q))}">Create page "${esc(q)}"</a></p>` : "") + `</div>`, "Search");
+    return show(head("Search: " + q) + `<div class="md">` +
+      (res.length ? res.map(x => `<p><a href="#/${attr(x.p.id)}"><b>${esc(x.p.title)}</b></a> <span class="from">${esc(gameById(x.p.game).name)}</span><br><span class="from">${esc(x.snip.trim().slice(0, 190))}</span></p>`).join("") : `<p>No pages found.</p>`) +
+      (can("create") ? `<p><a class="btn" href="#/new/${attr(slug(q))}">Create the page "${esc(q)}"</a></p>` : "") + `</div>`, "Search");
   }
   const id = pages.has(r) ? r : findPage(r);
-  renderNav(id);
   if (!id) {
-    return show(`<div class="page-head"><h1>Page not found</h1></div><p>There's no page called <b>${esc(r)}</b> yet.</p>` +
-      (admin ? `<p><a class="btn main" href="#/new/${attr(r)}">Create it</a></p>` : `<p><a href="#/">Back to the main page</a></p>`), "Not found");
+    return show(head(r) + `<div class="md"><p>There is currently no text in this page.</p>` +
+      (can("create") ? `<p><a class="btn main" href="#/new/${attr(r)}">Create this page</a></p>` : me ? "" : `<p><a href="#/login">Sign in</a> to create it.</p>`) + `</div>`, "Not found");
   }
   if (id !== r) history.replaceState(null, "", "#/" + id);
   const p = pages.get(id);
-  show(renderPage(p), id === "home" ? "" : p.title);
+  show(renderPage(p), id === "home" ? "" : p.title, p);
   const anchor = location.hash.split("#")[2];
   const el = anchor && document.getElementById(anchor);
   if (el) el.scrollIntoView(); else window.scrollTo(0, 0);
 }
 
-// ---------- admin ----------
-function signOutLocal() { admin = null; store.del("ow_admin"); renderAdminBar(); }
-function renderAdminBar() {
-  const bar = $("#adminBar");
-  bar.hidden = !admin;
-  $("#adminLink").textContent = admin ? "Admin panel" : "Admin sign-in";
-  if (admin) bar.innerHTML = `<span>${esc(admin.name)}</span><a class="btn" href="#/new">New page</a><a class="btn" href="#/admin">Admin</a>`;
+// ---------- accounts ----------
+function renderLogin() {
+  if (me) { location.replace("#/account"); return; }
+  show(head("Sign in") + needServer() + `<div class="auth">
+    <div class="tab-btns"><button type="button" class="on" data-mode="in">Sign in</button><button type="button" data-mode="up">Create account</button></div>
+    <form id="authForm" class="tab-pane on">
+      <label class="f"><span>Username</span><input name="name" autocomplete="username" required maxlength="20"></label>
+      <label class="f"><span>Password</span><input name="password" type="password" autocomplete="current-password" required></label>
+      <label class="f" id="pass2" hidden><span>Password again</span><input name="password2" type="password" autocomplete="new-password"></label>
+      <div id="tsBox"></div>
+      <p class="msg" id="upNote" hidden>Names are 3–20 letters, numbers or _. Anyone with an account can edit pages. Edits are public.</p>
+      <div class="row"><button class="btn main" ${API ? "" : "disabled"} id="authBtn">Sign in</button><span class="msg" id="authMsg"></span></div>
+    </form></div>`, "Sign in");
+  let mode = "in", tsToken = "";
+  const setMode = m => {
+    mode = m;
+    document.querySelectorAll("[data-mode]").forEach(b => b.classList.toggle("on", b.dataset.mode === m));
+    $("#pass2").hidden = $("#upNote").hidden = m !== "up";
+    $("#authBtn").textContent = m === "up" ? "Create account" : "Sign in";
+    $('[name="password"]').autocomplete = m === "up" ? "new-password" : "current-password";
+    if (m === "up" && TURNSTILE && !$("#tsBox").childElementCount) {
+      window.owTs = t => { tsToken = t; };
+      const d = document.createElement("div"); d.className = "cf-turnstile"; d.dataset.sitekey = TURNSTILE; d.dataset.callback = "owTs"; $("#tsBox").appendChild(d);
+      if (!window.turnstile) { const s = document.createElement("script"); s.src = "https://challenges.cloudflare.com/turnstile/v0/api.js"; s.async = true; document.head.appendChild(s); }
+      else window.turnstile.render(d);
+    }
+  };
+  document.querySelectorAll("[data-mode]").forEach(b => b.onclick = () => setMode(b.dataset.mode));
+  $("#authForm").onsubmit = async e => {
+    e.preventDefault();
+    const f = new FormData(e.target), m = $("#authMsg");
+    if (mode === "up" && f.get("password") !== f.get("password2")) { m.className = "msg err"; m.textContent = "The passwords don't match."; return; }
+    m.className = "msg"; m.textContent = mode === "up" ? "Creating…" : "Signing in…";
+    try {
+      const j = await api(mode === "up" ? "/api/register" : "/api/login", { method: "POST", body: { name: f.get("name"), password: f.get("password"), turnstile: tsToken } });
+      session = { token: j.token, name: j.name }; store.set("ow_session", session);
+      await loadMe();
+      location.hash = "#/";
+    } catch (er) { m.className = "msg err"; m.textContent = er.message; if (window.turnstile) try { window.turnstile.reset(); } catch {} }
+  };
 }
-function backendMissing() {
-  return `<div class="callout warning"><b class="t">Backend not connected</b><p>Set up the Cloudflare Worker in <code>backend/README.md</code> and put its address in <code>config.js</code>. Until then the site shows the built-in pages and nothing can be saved.</p></div>`;
+function renderAccount() {
+  if (!me) { location.replace("#/login"); return; }
+  const r = rankOf(me.rank);
+  show(head(me.name, `<div class="actions"><button class="btn" id="outBtn">Sign out</button></div>`) + `
+    ${me.blocked ? `<div class="callout danger"><b class="t">Your account is blocked</b>${esc(me.blockNote || "")}</div>` : ""}
+    <p>Rank: ${rankBadge(me.rank)}${me.owner ? ' <span class="from">(owner)</span>' : ""}</p>
+    <p>Your rank can: ${r.perms.length ? r.perms.map(p => esc((permDefs.find(d => d[0] === p) || [p, p])[1])).join(", ") : "nothing yet"}. <a href="#/ranks">All ranks</a></p>
+    <p><a href="#/user/${encodeURIComponent(me.name)}">Your contributions</a></p>
+    <div class="sec auth"><h3>Change password</h3><form id="pwForm">
+      <label class="f"><span>Current password</span><input name="old" type="password" autocomplete="current-password" required></label>
+      <label class="f"><span>New password</span><input name="password" type="password" autocomplete="new-password" required minlength="8"></label>
+      <div class="row"><button class="btn main">Change password</button><span class="msg" id="pwMsg"></span></div></form></div>`, "Account");
+  $("#outBtn").onclick = async () => { try { await api("/api/logout", { method: "POST" }); } catch {} signOutLocal(); location.hash = "#/"; };
+  $("#pwForm").onsubmit = async e => {
+    e.preventDefault(); const f = new FormData(e.target), m = $("#pwMsg");
+    try { const j = await api("/api/password", { method: "POST", body: { old: f.get("old"), password: f.get("password") } }); session.token = j.token; store.set("ow_session", session); m.className = "msg ok"; m.textContent = "Changed. Other devices were signed out."; e.target.reset(); }
+    catch (er) { m.className = "msg err"; m.textContent = er.message; }
+  };
 }
 
-async function renderAdmin() {
-  if (!admin) {
-    show(`<div class="page-head"><h1>Admin sign-in</h1></div>${API ? "" : backendMissing()}
-      <form id="loginForm" style="max-width:340px">
-        <label class="f"><span>Name</span><input name="name" autocomplete="username" required></label>
-        <label class="f"><span>Password</span><input name="password" type="password" autocomplete="current-password" required></label>
-        <div class="row"><button class="btn main" ${API ? "" : "disabled"}>Sign in</button><span class="msg" id="loginMsg"></span></div>
-      </form>`, "Admin sign-in");
-    $("#loginForm").onsubmit = async e => {
-      e.preventDefault();
-      const f = new FormData(e.target);
-      $("#loginMsg").className = "msg"; $("#loginMsg").textContent = "Signing in…";
-      try {
-        const j = await api("/api/admin/login", { method: "POST", body: { name: f.get("name"), password: f.get("password") } });
-        admin = { token: j.token, name: j.name }; store.set("ow_admin", admin);
-        render();
-      } catch (er) { $("#loginMsg").className = "msg err"; $("#loginMsg").textContent = er.message; }
-    };
-    return;
-  }
-  const all = [...pages.values()].sort((a, b) => a.game.localeCompare(b.game) || (a.section || "").localeCompare(b.section || "") || a.order - b.order);
-  show(`<div class="page-head"><h1>Admin</h1><div class="row"><a class="btn main" href="#/new">New page</a><button class="btn" id="exportBtn">Export content.js</button><button class="btn" id="outBtn">Sign out</button></div></div>
-    ${API ? "" : backendMissing()}
-    <div class="admin-sec"><h3>Site notice</h3><p class="msg">Shown at the top of every page. Leave empty for none. Formatting works.</p>
-      <label class="f"><textarea id="noticeIn" style="min-height:70px">${esc(site.notice)}</textarea></label>
-      <div class="row"><button class="btn main" id="noticeBtn">Save notice</button><span class="msg" id="noticeMsg"></span></div></div>
-    <div class="admin-sec"><h3>Recent changes</h3><div id="changes">Loading…</div></div>
-    <div class="admin-sec"><h3>All pages (${all.length})</h3><table class="changes">${all.map(p => {
-      const s = server.get(p.id);
-      return `<tr><td><a href="#/${attr(p.id)}">${esc(p.title)}</a>${p.hidden ? ' <span class="msg">(not in sidebar)</span>' : ""}</td><td class="msg">${esc(p.id)}</td><td class="msg">${s ? "edited" : "built-in"}</td><td><a class="btn" href="#/edit/${attr(p.id)}">Edit</a></td></tr>`;
-    }).join("")}</table>
-    <p class="msg">Deleted pages can be brought back with Undo in recent changes.</p></div>`, "Admin");
-  $("#outBtn").onclick = async () => { try { await api("/api/logout", { method: "POST" }); } catch {} signOutLocal(); location.hash = "#/"; };
-  $("#exportBtn").onclick = exportContent;
-  $("#noticeBtn").onclick = async () => {
-    const m = $("#noticeMsg");
-    try { await api("/api/admin/site", { method: "PUT", body: { notice: $("#noticeIn").value } }); site.notice = $("#noticeIn").value; m.className = "msg ok"; m.textContent = "Saved."; $("#notice").hidden = !site.notice; $("#notice").innerHTML = md(site.notice); }
-    catch (e) { m.className = "msg err"; m.textContent = e.message; }
-  };
-  loadChanges($("#changes"));
+// ---------- history / recent changes ----------
+function changeName(c) {
+  if (c.page.startsWith("_site")) return "Site settings";
+  if (c.page === "_ranks") return `<a href="#/ranks">Ranks</a>`;
+  if (c.page.startsWith("_user/")) return userLink(c.page.slice(6));
+  const p = pages.get(c.page);
+  return `<a href="#/${attr(c.page)}"${p ? "" : ' class="missing"'}>${esc(p ? p.title : c.page)}</a>`;
 }
-async function loadChanges(el, page) {
-  if (!API) { el.textContent = "—"; return; }
+function changeRows(list, opts = {}) {
+  if (!list.length) return `<p class="msg">No changes yet.</p>`;
+  return `<table class="list"><tr><th>When</th>${opts.noPage ? "" : "<th>Page</th>"}<th>Who</th><th>What</th><th></th></tr>${list.map(c => {
+    const pageish = !c.page.startsWith("_") || c.page === "_site";
+    return `<tr><td class="msg" title="${attr(fmtDate(c.t))}">${esc(ago(c.t))}</td>${opts.noPage ? "" : `<td>${changeName(c)}</td>`}<td>${userLink(c.by)}</td><td>${esc(c.what)}${c.summary ? ` <span class="from">(${esc(c.summary)})</span>` : ""}</td>
+      <td class="row" style="justify-content:flex-end">${pageish && c.page !== "_site" ? `<a class="btn" href="#/change/${c.id}">Diff</a>` : ""}${pageish && can("undo") ? `<button class="btn" data-undo="${c.id}">Undo</button>` : ""}</td></tr>`;
+  }).join("")}</table>`;
+}
+function bindUndo(el, after) {
+  el.querySelectorAll("[data-undo]").forEach(b => b.onclick = async () => {
+    if (!confirm("Put this page back the way it was before this change?")) return;
+    b.disabled = true;
+    try { await api(`/api/changes/${b.dataset.undo}/undo`, { method: "POST" }); await loadServer(); toast("Undone"); after(); }
+    catch (e) { alert(e.message); b.disabled = false; }
+  });
+}
+async function renderChanges(page) {
+  const p = page && pages.get(page);
+  const title = page ? "History: " + (p ? p.title : page) : "Recent changes";
+  show(head(title, page && p ? `<div class="actions"><a class="act" href="#/${attr(page)}">Back to page</a></div>` : "") + needServer() + `<div id="chg">${API ? "Loading…" : ""}</div>`, title);
+  if (!API) return;
+  const el = $("#chg");
   try {
-    const j = await api("/api/admin/changes" + (page ? "?page=" + encodeURIComponent(page) : ""));
+    const j = await api("/api/changes" + (page ? "?page=" + encodeURIComponent(page) : "?limit=100"));
     if (!el.isConnected) return;
-    if (!j.changes.length) { el.innerHTML = `<p class="msg">No changes yet.</p>`; return; }
-    el.innerHTML = `<table class="changes">${j.changes.map(c => {
-      const p = pages.get(c.page);
-      const name = c.page === "_site" ? "Site notice" : p ? `<a href="#/${attr(c.page)}">${esc(p.title)}</a>` : esc(c.page);
-      return `<tr><td class="msg">${esc(fmtDate(c.t))}</td><td>${esc(c.by)}</td><td>${esc(c.what)}</td><td>${name}</td><td><button class="btn" data-undo="${c.id}">Undo</button></td></tr>`;
-    }).join("")}</table>`;
-    el.querySelectorAll("[data-undo]").forEach(b => b.onclick = async () => {
-      if (!confirm("Put this page back the way it was before this change?")) return;
-      b.disabled = true;
-      try { await api(`/api/admin/changes/${b.dataset.undo}/undo`, { method: "POST" }); await loadServer(true); render(); }
-      catch (e) { alert(e.message); b.disabled = false; }
+    el.innerHTML = changeRows(j.changes, { noPage: !!page });
+    bindUndo(el, () => renderChanges(page));
+  } catch (e) { if (el.isConnected) el.innerHTML = `<p class="msg err">${esc(e.message)}</p>`; }
+}
+function pageLines(state) {
+  if (!state) return ["(built-in version)"];
+  if (state.deleted) return ["(deleted)"];
+  let d = {}; try { d = JSON.parse(state.data); } catch {}
+  const out = [`Title: ${d.title || ""}`];
+  if (d.subtitle) out.push(`Subtitle: ${d.subtitle}`);
+  out.push(`Game: ${d.game || ""}  Type: ${d.type || "article"}${d.hidden ? "  (not in menu)" : ""}`);
+  if (d.image) out.push(`Picture: ${d.image}`);
+  if (d.intro) out.push("", ...String(d.intro).split("\n"));
+  for (const k of LIST_KEYS) (d[k] || []).forEach(x => out.push(`[${k}] ${[x.name || x.label, x.value, x.desc, x.image].filter(Boolean).join(" — ")}`));
+  if (d.body) out.push("", ...String(d.body).split("\n"));
+  return out;
+}
+function diffLines(a, b) {
+  const n = a.length, m = b.length;
+  if (n * m > 4e6) return [...a.map(x => ["-", x]), ...b.map(x => ["+", x])];
+  const L = Array.from({ length: n + 1 }, () => new Uint32Array(m + 1));
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) L[i][j] = a[i] === b[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+  const out = []; let i = 0, j = 0;
+  while (i < n && j < m) { if (a[i] === b[j]) { out.push([" ", a[i]]); i++; j++; } else if (L[i + 1][j] >= L[i][j + 1]) out.push(["-", a[i++]]); else out.push(["+", b[j++]]); }
+  while (i < n) out.push(["-", a[i++]]); while (j < m) out.push(["+", b[j++]]);
+  return out;
+}
+async function renderChange(id) {
+  show(head("Change #" + id) + needServer() + `<div id="chg">Loading…</div>`, "Change #" + id);
+  try {
+    const { change: c } = await api("/api/changes/" + id);
+    const el = $("#chg"); if (!el || !el.isConnected) return;
+    const parse = s => { try { return s ? JSON.parse(s) : null; } catch { return null; } };
+    const d = diffLines(pageLines(parse(c.before)), pageLines(parse(c.after)));
+    el.innerHTML = `<p>${changeName(c)} · ${userLink(c.by)} · ${esc(c.what)} · ${esc(fmtDate(c.t))}${c.summary ? ` · <i>${esc(c.summary)}</i>` : ""}</p>
+      <div class="row" style="margin-bottom:10px"><a class="btn" href="#/history/${attr(c.page)}">Page history</a>${can("undo") ? `<button class="btn" data-undo="${c.id}">Undo this change</button>` : ""}</div>
+      <div class="diff">${d.map(([t, l]) => t === " " ? esc(l) + "\n" : `<span class="${t === "+" ? "add" : "del"}">${t} ${esc(l)}</span>`).join("")}</div>`;
+    bindUndo(el, () => location.hash = "#/history/" + c.page);
+  } catch (e) { const el = $("#chg"); if (el) el.innerHTML = `<p class="msg err">${esc(e.message)}</p>`; }
+}
+
+// ---------- users ----------
+async function renderUsers() {
+  show(head("Users") + needServer() + `<div id="usr">${API ? "Loading…" : ""}</div>`, "Users");
+  if (!API) return;
+  const el = $("#usr");
+  try {
+    const { users } = await api("/api/users");
+    if (!el.isConnected) return;
+    const mine = myOrd();
+    const giveable = ranks.filter(r => me && (me.owner || r.ord < mine || (r.ord === mine && can("ranks"))));
+    users.sort((a, b) => rankOf(b.rank).ord - rankOf(a.rank).ord || a.name.localeCompare(b.name));
+    el.innerHTML = `<table class="list"><tr><th>Name</th><th>Rank</th><th>Edits</th><th>Joined</th><th></th></tr>${users.map(u => {
+      const below = me && !u.owner && u.name.toLowerCase() !== me.name.toLowerCase() && (me.owner || rankOf(u.rank).ord < mine);
+      const sel = below && can("assign") ? `<select class="inp" style="width:auto" data-rank="${attr(u.name)}">${giveable.map(r => `<option value="${r.key}" ${r.key === u.rank ? "selected" : ""}>${esc(r.name)}</option>`).join("")}${giveable.some(r => r.key === u.rank) ? "" : `<option selected disabled>${esc(rankOf(u.rank).name)}</option>`}</select>` : rankBadge(u.rank);
+      return `<tr><td>${userLink(u.name)}${u.blocked ? ' <span class="msg err">(blocked)</span>' : ""}</td><td>${sel}</td><td>${u.edits}</td><td class="msg">${esc(new Date(u.created * 1000).toLocaleDateString())}</td>
+        <td>${below && can("block") ? `<button class="btn ${u.blocked ? "" : "bad"}" data-block="${attr(u.name)}" data-on="${u.blocked ? 0 : 1}">${u.blocked ? "Unblock" : "Block"}</button>` : ""}</td></tr>`;
+    }).join("")}</table><p class="msg">See <a href="#/ranks">Ranks</a> for what each rank can do.</p>`;
+    el.querySelectorAll("[data-rank]").forEach(s => s.onchange = async () => {
+      try { await api("/api/users/" + s.dataset.rank, { method: "PUT", body: { rank: s.value } }); toast("Rank changed"); }
+      catch (e) { alert(e.message); renderUsers(); }
+    });
+    el.querySelectorAll("[data-block]").forEach(b => b.onclick = async () => {
+      const on = b.dataset.on === "1";
+      const note = on ? prompt(`Block ${b.dataset.block}? Reason (shown to them):`, "") : "";
+      if (on && note === null) return;
+      try { await api("/api/users/" + b.dataset.block, { method: "PUT", body: { blocked: on, note } }); renderUsers(); }
+      catch (e) { alert(e.message); }
     });
   } catch (e) { if (el.isConnected) el.innerHTML = `<p class="msg err">${esc(e.message)}</p>`; }
 }
+async function renderUser(name) {
+  show(head(name) + needServer() + `<div id="usr">${API ? "Loading…" : ""}</div>`, name);
+  if (!API) return;
+  const el = $("#usr");
+  try {
+    const [{ users }, { changes }] = await Promise.all([api("/api/users"), api("/api/changes?user=" + encodeURIComponent(name) + "&limit=100")]);
+    if (!el.isConnected) return;
+    const u = users.find(x => x.name.toLowerCase() === name.toLowerCase());
+    if (!u) { el.innerHTML = `<p>No user called <b>${esc(name)}</b>.</p>`; return; }
+    el.innerHTML = `<p>${rankBadge(u.rank)}${u.blocked ? ' <span class="msg err">(blocked)</span>' : ""} · ${u.edits} edits · joined ${esc(new Date(u.created * 1000).toLocaleDateString())}</p><h2>Contributions</h2>${changeRows(changes)}`;
+    bindUndo(el, () => renderUser(name));
+  } catch (e) { if (el.isConnected) el.innerHTML = `<p class="msg err">${esc(e.message)}</p>`; }
+}
+
+// ---------- ranks ----------
+function renderRanks() {
+  const edit = can("ranks");
+  let list = JSON.parse(JSON.stringify(ranks)).sort((a, b) => b.ord - a.ord);
+  const draw = () => {
+    const fixed = k => k === "bureaucrat";
+    show(head("Ranks", edit ? `<div class="actions"><button class="btn" id="addRank">+ Add rank</button><button class="btn main" id="saveRanks">Save</button></div>` : "") + needServer() +
+      `<p>What each rank can do. Higher ranks are on the left${edit ? ". Tick boxes to change permissions, then press Save" : ""}.</p>
+      <div style="overflow:auto"><table class="perm-table"><tr><th>Permission</th>${list.map((r, i) => `<th>${edit
+        ? `<input class="inp" style="width:110px;text-align:center" data-rn="${i}" value="${attr(r.name)}"><br><input type="color" data-rc="${i}" value="${attr(r.color)}" style="width:36px;height:22px;border:0;background:none;padding:0">${fixed(r.key) || r.key === "member" ? "" : `<br><button class="btn" data-mv="${i}" data-d="-1" title="Higher">◀</button> <button class="btn" data-mv="${i}" data-d="1" title="Lower">▶</button> <button class="btn bad" data-del="${i}" title="Remove">×</button>`}`
+        : rankBadge(r.key)}</th>`).join("")}</tr>
+      ${permDefs.map(([p, label]) => `<tr><td>${esc(label)}</td>${list.map((r, i) => edit
+        ? `<td><input type="checkbox" data-p="${p}" data-i="${i}" ${r.perms.includes(p) ? "checked" : ""} ${fixed(r.key) ? "disabled" : ""}></td>`
+        : `<td>${r.perms.includes(p) ? '<span class="yes">✓</span>' : '<span class="no">–</span>'}</td>`).join("")}</tr>`).join("")}
+      </table></div>
+      <p class="msg">Bureaucrat always has every permission. New accounts start as ${rankBadge("member")}. Ranks are given on the <a href="#/users">Users</a> page. You can only change people below your own rank.</p>
+      <span class="msg" id="rankMsg"></span>`, "Ranks");
+    if (!edit) return;
+    document.querySelectorAll("[data-p]").forEach(c => c.onchange = () => { const r = list[+c.dataset.i]; r.perms = c.checked ? [...new Set([...r.perms, c.dataset.p])] : r.perms.filter(x => x !== c.dataset.p); });
+    document.querySelectorAll("[data-rn]").forEach(c => c.oninput = () => { list[+c.dataset.rn].name = c.value; });
+    document.querySelectorAll("[data-rc]").forEach(c => c.oninput = () => { list[+c.dataset.rc].color = c.value; });
+    document.querySelectorAll("[data-mv]").forEach(b => b.onclick = () => {
+      const i = +b.dataset.mv, j = i + +b.dataset.d;
+      if (j < 1 || j >= list.length - 1) return;
+      [list[i], list[j]] = [list[j], list[i]]; draw();
+    });
+    document.querySelectorAll("[data-del]").forEach(b => b.onclick = () => { if (confirm(`Remove ${list[+b.dataset.del].name}? People with it become Member.`)) { list.splice(+b.dataset.del, 1); draw(); } });
+    $("#addRank").onclick = () => {
+      const name = prompt("Name of the new rank:"); if (!name) return;
+      let key = slug(name).replace(/-/g, "_").slice(0, 20) || "rank"; while (list.some(r => r.key === key)) key += "_";
+      list.splice(list.length - 1, 0, { key, name: name.slice(0, 30), color: "#3b82f6", ord: 0, perms: ["edit", "create"] }); draw();
+    };
+    $("#saveRanks").onclick = async () => {
+      const out = list.map((r, i) => Object.assign({}, r, { ord: list.length - i }));
+      try { await api("/api/ranks", { method: "PUT", body: { ranks: out } }); await loadRanks(); await loadMe(); list = JSON.parse(JSON.stringify(ranks)).sort((a, b) => b.ord - a.ord); draw(); toast("Ranks saved"); }
+      catch (e) { $("#rankMsg").className = "msg err"; $("#rankMsg").textContent = e.message; }
+    };
+  };
+  draw();
+}
+
+// ---------- tools ----------
+function renderTools() {
+  if (!me) { location.replace("#/login"); return; }
+  show(head("Tools") + needServer() + `
+    ${can("notice") ? `<div class="sec"><h3>Site notice</h3><p class="msg">Shown at the top of every page. Leave empty for none. Formatting works.</p>
+      <label class="f"><textarea id="noticeIn" style="min-height:70px">${esc(site.notice)}</textarea></label>
+      <h3>Background picture</h3><p class="msg">A picture link shown behind the whole site. Leave empty for plain grey.</p>
+      <label class="f"><input id="bgIn" value="${attr(site.background)}" placeholder="https://…"></label>
+      <div class="row"><button class="btn main" id="siteBtn">Save</button><span class="msg" id="siteMsg"></span></div></div>` : ""}
+    <div class="sec"><h3>Backup</h3><p class="msg">Downloads every page as a fresh <code>content.js</code>.</p><button class="btn" id="exportBtn">Export content.js</button></div>
+    <div class="sec"><h3>Pages</h3><table class="list">${[...pages.values()].sort((a, b) => a.id.localeCompare(b.id)).map(p => `<tr><td><a href="#/${attr(p.id)}">${esc(p.title)}</a></td><td class="msg">${esc(p.id)}</td><td class="msg">${server.get(p.id) ? "edited" : "built-in"}${p.hidden ? " · not in menu" : ""}${lockOf(p.id) ? " · locked" : ""}</td></tr>`).join("")}</table></div>`, "Tools");
+  $("#exportBtn").onclick = exportContent;
+  if (can("notice")) $("#siteBtn").onclick = async () => {
+    const m = $("#siteMsg");
+    try { await api("/api/site", { method: "PUT", body: { notice: $("#noticeIn").value, background: $("#bgIn").value.trim() } }); site.notice = $("#noticeIn").value; site.background = $("#bgIn").value.trim(); m.className = "msg ok"; m.textContent = "Saved."; render(); }
+    catch (e) { m.className = "msg err"; m.textContent = e.message; }
+  };
+}
 function exportContent() {
-  const list = [...pages.values()].map(p => {
-    const o = Object.assign({}, p);
-    if (o.type !== "character") LIST_KEYS.forEach(k => delete o[k]);
-    return o;
-  });
-  const txt = `// Overheavem's Wiki: built-in pages (exported ${new Date().toISOString().slice(0, 10)}).\n` +
-    `// Edits made in the ADMIN panel replace these live. Conventions: ___ = unknown value,\n// "PLACEHOLDER:" = unknown description, FallbackPlaceholder.jpg = missing picture.\n\n` +
+  const list = [...pages.values()].map(p => { const o = Object.assign({}, p); if (o.type !== "character") LIST_KEYS.forEach(k => delete o[k]); return o; });
+  const txt = `// Overheavem's Wiki: built-in pages (exported ${new Date().toISOString().slice(0, 10)}).\n// Conventions: ___ = unknown value, "PLACEHOLDER:" = unknown description, FallbackPlaceholder.jpg = missing picture.\n\n` +
     `const WIKI_GAMES = ${JSON.stringify(GAMES, null, 2)};\n\nconst WIKI_PAGES = ${JSON.stringify(list, null, 2)};\n`;
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([txt], { type: "text/javascript" }));
@@ -477,59 +756,69 @@ const HELP = [
   ["| A | B |\n|---|---|\n| 1 | 2 |", "Table"],
   ["> text", "Quote"],
   ["___ / PLACEHOLDER: text", "Unknown value / description (shown greyed)"],
-  ["{{rank|Moderator}}", "Staff rank badge"],
-  ["{{color|#33a6ff|text}}", "Coloured text"],
+  ["{{rank|Moderator}}", "Rank badge"],
+  ["{{color|#1d4ed8|text}}", "Coloured text"],
   [":::grid\n### Name\ntext\n### Name\ntext\n:::", "2×2 card grid"],
-  [":::cards\n[[jjvr/gojo]]\n[[jjvr/yuji]]\n:::", "Side-by-side page cards (uses each page's picture)"],
+  [":::cards\n[[jjvr/gojo]]\n[[jjvr/yuji]]\n:::", "Picture cards (uses each page's picture and subtitle)"],
   [":::tabs\n@@ Tab one\ntext\n@@ Tab two\ntext\n:::", "Tabs"],
-  [":::columns\nleft\n+++\nright\n:::", "Flexible side-by-side columns"],
+  [":::columns\nleft\n+++\nright\n:::", "Side-by-side columns"],
   [":::infobox Title\nimage: https://…\nLabel: value\n:::", "Infobox on the right"],
   [":::note Title\ntext\n:::", "Callout (also warning, danger)"],
   ["<div style=\"…\">…</div>", "Raw HTML and inline styles work too"]
 ];
 
 function renderEditor(id, isNew) {
-  if (!admin) { location.hash = "#/admin"; return; }
   const existing = !isNew && pages.get(id);
-  if (!isNew && !existing) { location.hash = "#/new/" + id; return; }
+  if (!isNew && !existing) { location.replace("#/new/" + id); return; }
+  if (isNew && id && pages.has(id)) { location.replace("#/edit/" + id); return; }
+  const editable = isNew ? can("create") : canEdit(id);
+  if (!editable && !existing) { show(head("Create a page") + needServer() + `<p>${me ? (me.blocked ? "Your account is blocked." : "Your rank can't create pages.") : `<a href="#/login">Sign in or create an account</a> to create pages.`}</p>`, "Create a page"); return; }
+  if (!editable) {
+    const why = !me ? `<a href="#/login">Sign in or create an account</a> to edit this page.` : me.blocked ? "Your account is blocked." : lockOf(id) && rankOf(lockOf(id)).ord > myOrd() ? `This page is locked: only ${esc(rankOf(lockOf(id)).name)} and up can edit it.` : "Your rank can't edit this page.";
+    show(head("Source: " + existing.title, `<div class="actions"><a class="act" href="#/${attr(id)}">Back to page</a></div>`) + `<p>${why}</p><label class="f"><textarea class="body" readonly>${esc(existing.type === "character" ? pageLines({ data: JSON.stringify(existing) }).join("\n") : existing.body)}</textarea></label>`, "Source");
+    return;
+  }
   const guessGame = GAMES.find(x => id.startsWith(x.id + "/"));
   const d = existing ? normalize(existing, id)
     : normalize({ title: id ? id.split("/").pop().replace(/-/g, " ").replace(/\b\w/g, c => c.toUpperCase()) : "", game: guessGame ? guessGame.id : "jjvr" }, id || "");
   let idTouched = !!id;
+  const startLock = isNew ? "" : lockOf(id);
   dirty = false;
-  const g = () => gameById(d.game);
 
-  show(`<div class="page-head"><h1>${isNew ? "New page" : "Editing: " + esc(existing.title)}</h1>
-      <div class="row">${!isNew ? `<a class="btn" href="#/${attr(id)}">View</a>` : ""}<button class="btn main" id="saveBtn">Save</button></div></div>
-    ${API ? "" : backendMissing()}
+  show(`<div class="page-head"><div><h1>${isNew ? "Create a page" : "Editing " + esc(existing.title)}</h1><div class="from">Editing as ${userLink(me.name)} ${rankBadge(me.rank)}</div></div>
+      <div class="actions">${!isNew ? `<a class="act" href="#/${attr(id)}">Cancel</a>` : ""}<button class="btn main" id="saveBtn">Save</button></div></div>
+    ${needServer()}
     <div class="split">
       <div id="form">
         <div class="row">
           <label class="f"><span>Title</span><input data-k="title" value="${attr(d.title)}"></label>
-          <label class="f"><span>Page id (address)</span><input data-k="id" value="${attr(d.id)}" ${isNew ? "" : "disabled"} placeholder="jjvr/gojo"></label>
+          <label class="f"><span>Subtitle (optional)</span><input data-k="subtitle" value="${attr(d.subtitle)}" placeholder="e.g. The Honored One"></label>
         </div>
         <div class="row">
+          <label class="f"><span>Page address</span><input data-k="id" value="${attr(d.id)}" ${isNew ? "" : "disabled"} placeholder="jjvr/gojo"></label>
           <label class="f"><span>Game</span><select data-k="game">${GAMES.map(x => `<option value="${x.id}" ${x.id === d.game ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select></label>
-          <label class="f"><span>Sidebar section</span><input data-k="section" list="secList" value="${attr(d.section)}"><datalist id="secList"></datalist></label>
-          <label class="f" style="flex:0 1 90px"><span>Order</span><input data-k="order" type="number" value="${attr(d.order)}"></label>
+          <label class="f"><span>Page type</span><select data-k="type"><option value="article">Article</option><option value="character" ${d.type === "character" ? "selected" : ""}>Character</option></select></label>
         </div>
         <div class="row">
-          <label class="f"><span>Page type</span><select data-k="type"><option value="article">Article</option><option value="character" ${d.type === "character" ? "selected" : ""}>Character</option></select></label>
-          <label class="f"><span>Accent colour (empty = game default)</span><div class="row"><input data-k="accent" value="${attr(d.accent)}" placeholder="${g().accent}" style="flex:1"><input type="color" id="accPick" value="${attr(/^#[0-9a-f]{6}$/i.test(d.accent) ? d.accent : g().accent)}" style="width:44px"></div></label>
-          <label class="f chk" style="flex:0 1 auto;align-self:flex-end"><input type="checkbox" data-k="hidden" ${d.hidden ? "checked" : ""}> Hide from sidebar</label>
+          <label class="f"><span>Group (for the breadcrumb)</span><input data-k="section" value="${attr(d.section)}" placeholder="e.g. Characters"></label>
+          <label class="f" style="flex:0 1 90px"><span>Menu order</span><input data-k="order" type="number" value="${attr(d.order)}"></label>
+          <label class="f"><span>Heading colour (optional)</span><div class="row"><input data-k="accent" value="${attr(d.accent)}" placeholder="none" style="flex:1"><input type="color" id="accPick" value="${attr(/^#[0-9a-f]{6}$/i.test(d.accent) ? d.accent : "#000000")}" style="width:44px"></div></label>
+          <label class="f chk" style="flex:0 1 auto;align-self:flex-end"><input type="checkbox" data-k="hidden" ${d.hidden ? "checked" : ""}> Hide from menu</label>
         </div>
-        <label class="f"><span>Picture link (page cards, character infobox)</span><input data-k="image" value="${attr(d.image)}" placeholder="https://… or FallbackPlaceholder.jpg"></label>
+        <label class="f"><span>Picture link (cards, character infobox)</span><input data-k="image" value="${attr(d.image)}" placeholder="https://… or FallbackPlaceholder.jpg"></label>
         <label class="f"><span>Intro</span><textarea data-k="intro" style="min-height:70px">${esc(d.intro)}</textarea></label>
         <div id="charFields"></div>
         <label class="f"><span id="bodyLabel">Page text</span><textarea class="body" data-k="body">${esc(d.body)}</textarea></label>
-        <details class="admin-sec help"><summary>Formatting help</summary><table class="changes">${HELP.map(([a, b]) => `<tr><td><code>${esc(a).replace(/\n/g, "<br>")}</code></td><td>${esc(b)}</td></tr>`).join("")}</table></details>
-        <div class="row"><button class="btn main" id="saveBtn2">Save</button>${!isNew ? `<button class="btn bad" id="delBtn">Delete page</button>` : ""}<span class="msg" id="saveMsg"></span></div>
-        ${!isNew ? `<div class="admin-sec"><h3>History of this page</h3><div id="pageChanges">Loading…</div></div>` : ""}
+        <details class="sec help"><summary>Formatting help</summary><table class="list">${HELP.map(([a, b]) => `<tr><td><code>${esc(a).replace(/\n/g, "<br>")}</code></td><td>${esc(b)}</td></tr>`).join("")}</table></details>
+        <div class="row">
+          <label class="f" style="flex:2 1 260px"><span>Summary of your change (optional)</span><input id="summary" maxlength="300" placeholder="e.g. Added Gojo's moves"></label>
+          ${can("lock") ? `<label class="f"><span>Who can edit this page</span><select id="lockSel"><option value="">Anyone who can edit</option>${ranks.filter(r => r.ord > 1 && r.ord <= myOrd()).map(r => `<option value="${r.key}" ${r.key === startLock ? "selected" : ""}>${esc(r.name)} and up</option>`).join("")}</select></label>` : ""}
+        </div>
+        <div class="row"><button class="btn main" id="saveBtn2">Save</button>${!isNew && can("delete") && id !== "home" ? `<button class="btn bad" id="delBtn">Delete page</button>` : ""}<span class="msg" id="saveMsg"></span></div>
       </div>
       <div class="preview page" id="preview"></div>
-    </div>`, isNew ? "New page" : "Editing " + existing.title);
+    </div>`, isNew ? "Create a page" : "Editing " + existing.title);
 
-  const fillSecs = () => { $("#secList").innerHTML = g().sections.map(s => `<option value="${attr(s)}">`).join(""); };
   let timer;
   const preview = () => { clearTimeout(timer); timer = setTimeout(() => { const pv = $("#preview"); if (pv) pv.innerHTML = renderPage(normalize(d, d.id), { preview: true }); }, 150); };
   const charFields = () => {
@@ -545,19 +834,19 @@ function renderEditor(id, isNew) {
           <div class="ctl"><button class="btn" type="button" data-mv="-1" data-l="${k}" data-i="${i}" title="Move up">↑</button><button class="btn" type="button" data-mv="1" data-l="${k}" data-i="${i}" title="Move down">↓</button><button class="btn bad" type="button" data-rm="1" data-l="${k}" data-i="${i}" title="Remove">×</button></div></div>`).join("") + `</div>`;
     }).join("");
   };
-  fillSecs(); charFields(); preview();
+  charFields(); preview();
 
   const form = $("#form");
   form.addEventListener("input", e => {
     const t = e.target;
+    if (t.id === "summary" || t.id === "lockSel") return;
     if (t.id === "accPick") { d.accent = t.value; form.querySelector('[data-k="accent"]').value = t.value; }
     else if (t.dataset.li) d[t.dataset.li][+t.dataset.i][t.dataset.f] = t.value;
     else if (t.dataset.k) {
       const k = t.dataset.k;
       d[k] = t.type === "checkbox" ? t.checked : k === "order" ? Number(t.value) || 0 : t.value;
       if (k === "id") idTouched = true;
-      if (k === "title" && isNew && !idTouched) { d.id = d.game + "/" + slug(t.value); form.querySelector('[data-k="id"]').value = d.id; }
-      if (k === "game") { fillSecs(); if (isNew && !idTouched) { d.id = d.game + "/" + slug(d.title); form.querySelector('[data-k="id"]').value = d.id; } }
+      if ((k === "title" || k === "game") && isNew && !idTouched) { d.id = d.game + "/" + slug(d.title); form.querySelector('[data-k="id"]').value = d.id; }
       if (k === "type") {
         if (d.type === "character" && !d.moves.length) {
           d.passives = [{ name: "", desc: "" }]; d.moves = [1, 2, 3, 4].map(() => ({ name: "", desc: "", image: "" }));
@@ -581,28 +870,27 @@ function renderEditor(id, isNew) {
     const m = $("#saveMsg");
     const newId = String(d.id || "").trim().toLowerCase();
     if (!d.title.trim()) { m.className = "msg err"; m.textContent = "Give the page a title."; return; }
-    if (!/^[a-z0-9][a-z0-9/_-]{0,99}$/.test(newId) || /^(admin|new|edit|search)(\/|$)/.test(newId)) { m.className = "msg err"; m.textContent = "Page id: lowercase letters, numbers, - _ / only (and not admin/new/edit/search)."; return; }
-    if (isNew && pages.has(newId)) { m.className = "msg err"; m.textContent = "A page with that id already exists."; return; }
+    if (!/^[a-z0-9][a-z0-9/_-]{0,99}$/.test(newId) || /^(new|edit|search|history|change|user|recent|users|ranks|random|tools|login|account)(\/|$)/.test(newId)) { m.className = "msg err"; m.textContent = "Page address: lowercase letters, numbers, - _ / only (and not a reserved word)."; return; }
+    if (isNew && pages.has(newId)) { m.className = "msg err"; m.textContent = "A page with that address already exists."; return; }
     const data = normalize(d, newId); delete data.id;
     LIST_KEYS.forEach(k => { data[k] = data[k].filter(x => Object.values(x).some(v => String(v).trim())); });
     if (data.type !== "character") LIST_KEYS.forEach(k => delete data[k]);
     m.className = "msg"; m.textContent = "Saving…";
     try {
-      await api("/api/admin/pages/" + newId, { method: "PUT", body: { data, created: isNew } });
+      await api("/api/pages/" + newId, { method: "PUT", body: { data, created: isNew, summary: $("#summary").value.trim() } });
+      const ls = $("#lockSel");
+      if (ls && ls.value !== startLock) await api("/api/pages/" + newId + "/lock", { method: "PUT", body: { lock: ls.value } });
       dirty = false;
-      await loadServer(true);
+      await loadServer();
       location.hash = "#/" + newId;
     } catch (e) { m.className = "msg err"; m.textContent = e.message; }
   };
   $("#saveBtn").onclick = save; $("#saveBtn2").onclick = save;
-  if (!isNew) {
-    $("#delBtn").onclick = async () => {
-      if (!confirm(`Delete "${existing.title}"? You can bring it back with Undo in the admin panel.`)) return;
-      try { await api("/api/admin/pages/" + id, { method: "DELETE" }); dirty = false; await loadServer(true); location.hash = "#/admin"; }
-      catch (e) { $("#saveMsg").className = "msg err"; $("#saveMsg").textContent = e.message; }
-    };
-    loadChanges($("#pageChanges"), id);
-  }
+  if ($("#delBtn")) $("#delBtn").onclick = async () => {
+    if (!confirm(`Delete "${existing.title}"? It can be brought back with Undo in its history.`)) return;
+    try { await api("/api/pages/" + id, { method: "DELETE", body: { summary: $("#summary").value.trim() } }); dirty = false; await loadServer(); location.hash = "#/recent"; }
+    catch (e) { $("#saveMsg").className = "msg err"; $("#saveMsg").textContent = e.message; }
+  };
 }
 
 // ---------- events ----------
@@ -617,25 +905,59 @@ document.addEventListener("error", e => {
   if (t && t.tagName === "IMG" && !t.dataset.fb) { t.dataset.fb = "1"; t.src = FALLBACK; }
 }, true);
 document.addEventListener("click", e => {
-  const b = e.target.closest(".tab-btns button"); if (!b) return;
-  const tabs = b.closest(".tabs"), i = [...b.parentNode.children].indexOf(b);
-  [...b.parentNode.children].forEach((x, k) => x.classList.toggle("on", k === i));
-  [...tabs.querySelectorAll(":scope > .tab-pane")].forEach((x, k) => x.classList.toggle("on", k === i));
+  const tb = e.target.closest(".md .tab-btns button");
+  if (tb) {
+    const tabs = tb.closest(".tabs"), i = [...tb.parentNode.children].indexOf(tb);
+    [...tb.parentNode.children].forEach((x, k) => x.classList.toggle("on", k === i));
+    [...tabs.querySelectorAll(":scope > .tab-pane")].forEach((x, k) => x.classList.toggle("on", k === i));
+    return;
+  }
+  if (e.target.closest("[data-share]")) {
+    const url = location.href.split("#")[0] + "#/" + route();
+    (navigator.clipboard ? navigator.clipboard.writeText(url) : Promise.reject()).then(() => toast("Link copied"), () => prompt("Copy this link:", url));
+    return;
+  }
+  const to = e.target.closest("[data-to]");
+  if (to) { e.preventDefault(); const h = document.getElementById(to.dataset.to); if (h) h.scrollIntoView(); return; }
+  if (e.target.closest("[data-top]")) { e.preventDefault(); window.scrollTo(0, 0); return; }
+  if (!e.target.closest("#drawer, #searchPop, #menuBtn, #searchBtn")) closePops();
+  else if (e.target.closest("#drawer a, #searchLive a")) closePops();
 });
-$("#menuBtn").onclick = () => document.body.classList.toggle("nav-open");
-$("#searchForm").onsubmit = e => { e.preventDefault(); const q = $("#searchInput").value.trim(); if (q) location.hash = "#/search/" + encodeURIComponent(q); };
+$("#menuBtn").onclick = toggleDrawer;
+$("#searchBtn").onclick = toggleSearch;
+$("#searchInput").addEventListener("input", liveSearch);
+$("#searchInput").addEventListener("keydown", e => {
+  const items = [...document.querySelectorAll("#searchLive a")];
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault(); if (!items.length) return;
+    liveSel = (liveSel + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length;
+    items.forEach((a, i) => a.classList.toggle("sel", i === liveSel));
+  }
+  if (e.key === "Escape") closePops();
+});
+$("#searchForm").onsubmit = e => {
+  e.preventDefault();
+  const sel = document.querySelectorAll("#searchLive a")[liveSel];
+  if (sel) { location.hash = sel.getAttribute("href"); return; }
+  const q = $("#searchInput").value.trim(); if (q) location.hash = "#/search/" + encodeURIComponent(q);
+};
+document.addEventListener("keydown", e => {
+  if (e.key === "/" && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { e.preventDefault(); toggleSearch(); }
+  if (e.key === "Escape") closePops();
+});
 
 // ---------- start ----------
 const cached = API && store.get("ow_cache");
 if (cached) applyServer(cached); else rebuild();
+const cr = API && store.get("ow_ranks"); if (cr) { ranks = cr.ranks; permDefs = cr.perms; }
 render();
 (async () => {
   if (!API) return;
-  await loadServer(true);
-  if (admin) { try { const j = await api("/api/admin/check"); if (!j.admin) signOutLocal(); } catch {} }
+  await Promise.all([loadServer(), loadRanks(), loadMe()]);
   const r = route();
-  if (!dirty && !r.startsWith("edit/") && r !== "new" && !r.startsWith("new/") && r !== "admin") render(); else renderAdminBar();
+  if (!dirty) render(); else renderRail();
+  void r;
 })();
 
-window.WIKI = { md, pages: () => pages };
+window.WIKI = { md, pages: () => pages, me: () => me };
 })();

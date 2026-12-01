@@ -7,31 +7,64 @@
 <meta name="description" content="Community wiki for the Roblox VR games JuJutsuVR and GladiatorVR: characters, moves, items, mechanics, maps and update history.">
 <meta property="og:title" content="Overheavem's Wiki">
 <meta property="og:description" content="Community wiki for JuJutsuVR and GladiatorVR.">
-<meta name="theme-color" content="#131722">
+<meta name="theme-color" content="#d4d4d4">
 <link rel="icon" href="images/favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Finger+Paint&display=swap">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header class="top">
-  <button class="menu-btn" id="menuBtn" aria-label="Menu">&#9776;</button>
-  <a class="brand" href="#/">Overheavem's Wiki</a>
-  <form class="search" id="searchForm" role="search">
-    <input id="searchInput" type="search" placeholder="Search the wiki" autocomplete="off" aria-label="Search">
-  </form>
-  <div class="admin-bar" id="adminBar" hidden></div>
-</header>
-<div class="layout">
-  <nav class="side" id="side"></nav>
-  <main class="main">
-    <div id="notice" class="notice" hidden></div>
-    <article id="page" class="page"></article>
-  </main>
+<div id="bg" class="bg"></div>
+
+<nav class="rail" aria-label="Site">
+  <a class="rail-logo" href="#/" title="Main page"><img src="images/favicon.svg" alt="Overheavem's Wiki"></a>
+  <button class="rail-btn" id="searchBtn" title="Search" aria-label="Search">
+    <svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>
+  </button>
+  <button class="rail-btn" id="menuBtn" title="Menu" aria-label="Menu">
+    <svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+  </button>
+  <span class="rail-gap"></span>
+  <a class="rail-btn" id="adminBtn" href="#/login" title="Sign in" aria-label="Account">
+    <svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>
+  </a>
+</nav>
+
+<div class="drawer" id="drawer" hidden>
+  <div class="drawer-head">
+    <img src="images/favicon.svg" alt="">
+    <div><div class="drawer-stats" id="drawerStats"></div><div class="drawer-title">Overheavem's Wiki</div></div>
+  </div>
+  <div class="drawer-cols" id="drawerCols"></div>
 </div>
-<footer class="foot">
-  <span>Overheavem's Wiki</span>
-  <span id="footInfo"></span>
-  <a href="#/admin" id="adminLink">Admin sign-in</a>
-</footer>
+
+<div class="search-pop" id="searchPop" hidden>
+  <form id="searchForm" role="search"><input id="searchInput" type="search" placeholder="Search Overheavem's Wiki" autocomplete="off" aria-label="Search"></form>
+  <div id="searchLive" class="search-live"></div>
+</div>
+
+<header class="sticky" id="sticky" hidden>
+  <span class="sticky-title" id="stickyTitle"></span>
+  <span class="actions" id="stickyActions"></span>
+</header>
+
+<div class="wrap">
+  <div id="notice" class="notice panel" hidden></div>
+  <div class="cols">
+    <main class="main">
+      <article id="page" class="page"></article>
+    </main>
+    <aside class="toc-col" id="tocCol"></aside>
+  </div>
+  <footer class="foot panel">
+    <div class="foot-name"><img src="images/favicon.svg" alt=""> Overheavem's Wiki</div>
+    <div class="foot-text">A community wiki for JuJutsuVR and GladiatorVR.</div>
+    <div class="foot-links"><a href="#/wiki/guidelines">Wiki Guidelines</a><a href="#/wiki/manual-of-style">Manual of Style</a><a href="#/login" id="adminLink">Sign in</a></div>
+  </footer>
+</div>
+
+<div class="toast" id="toast" hidden></div>
 <script src="config.js"></script>
 <script src="content.js"></script>
 <script src="app.js"></script>
