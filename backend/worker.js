@@ -188,6 +188,29 @@ async function route(req, env, ctx) {
     return res;
   }
   if (path === "/api/ranks" && M === "GET") return json({ ranks: await loadRanks(env), perms: PERMS });
+  if (path === "/api/stats" && M === "GET") {
+    const places = String(url.searchParams.get("places") || "").split(",").filter(x => /^\d{1,20}$/.test(x)).slice(0, 4);
+    const key = new Request("https://wiki-cache.internal/api/stats?" + places.join(","));
+    const hit = await caches.default.match(key).catch(() => null);
+    if (hit) return new Response(hit.body, hit);
+    const one = async q => (await env.DB.prepare(q).bind(now() - 30 * 86400).first()) || {};
+    const [e, u, act] = await Promise.all([
+      one("SELECT COUNT(*) AS n FROM changes WHERE ? > 0"),
+      one("SELECT COUNT(*) AS n FROM users WHERE ? > 0"),
+      one("SELECT COUNT(DISTINCT by) AS n FROM changes WHERE t > ?")
+    ]);
+    const players = {};
+    await Promise.all(places.map(async pid => {
+      try {
+        const uv = await (await fetch(`https://apis.roblox.com/universes/v1/places/${pid}/universe`)).json();
+        const g = await (await fetch(`https://games.roblox.com/v1/games?universeIds=${uv.universeId}`)).json();
+        players[pid] = g.data && g.data[0] ? g.data[0].playing : null;
+      } catch { players[pid] = null; }
+    }));
+    const res = json({ edits: e.n || 0, users: u.n || 0, active: act.n || 0, players }, 200, { "Cache-Control": "public, max-age=60" });
+    ctx.waitUntil(caches.default.put(key, res.clone()).catch(() => {}));
+    return res;
+  }
   if (path === "/api/users" && M === "GET") {
     const rows = (await env.DB.prepare("SELECT display, rank, blocked, edits, created FROM users ORDER BY created").all()).results || [];
     return json({ users: rows.map(u => ({ name: u.display, rank: isOwner(env, u.display) ? "bureaucrat" : u.rank, blocked: !!u.blocked, edits: u.edits, created: u.created, owner: isOwner(env, u.display) })) });

@@ -154,6 +154,8 @@ function inline(s) {
   const hold = h => { keep.push(h); return "\u0000" + (keep.length - 1) + "\u0000"; };
   s = String(s);
   s = s.replace(/`([^`]+)`/g, (_, c) => hold(`<code>${esc(c)}</code>`));
+  s = s.replace(/\{\{\s*days\s*\|\s*(\d{4}-\d{2}-\d{2})\s*\}\}/gi, (_, d) => hold(String(Math.max(0, Math.floor((Date.now() - new Date(d + "T00:00:00").getTime()) / 86400000)))));
+  s = s.replace(/\{\{\s*stat\s*\|\s*([a-z0-9:,_-]+)\s*\}\}/gi, (_, k) => hold(`<span data-stat="${attr(k)}">…</span>`));
   s = s.replace(/\{\{\s*rank\s*\|\s*([^}|]+?)\s*\}\}/gi, (_, r) => hold(rank(r)));
   s = s.replace(/\{\{\s*colou?r\s*\|\s*(#[0-9a-fA-F]{3,8}|[a-zA-Z]+)\s*\|([^}]*)\}\}/g, (_, c, t) => `<span style="color:${c}">${t}</span>`);
   s = s.replace(/!\[([^\]]*)\]\(\s*([^)\s]*)\s*(?:(\d+))?\s*\)/g, (_, a, u, w) => hold(`<img src="${attr(imgUrl(u))}" alt="${attr(a)}"${w ? ` width="${w}"` : ""} loading="lazy">`));
@@ -279,6 +281,33 @@ function directive(kind, arg, inner) {
     return `<aside class="infobox">${arg ? `<div class="ib-title">${inline(arg)}</div>` : ""}${img}<table>${rows}</table></aside>`;
   }
   if (kind === "clear") return `<div class="clear"></div>`;
+  const kv = () => { const o = {}; inner.split("\n").forEach(l => { const m = l.match(/^\s*([a-z]+)\s*:\s*(.*)$/i); if (m) o[m[1].toLowerCase()] = m[2].trim(); }); return o; };
+  if (kind === "hero") {
+    const o = kv();
+    return `<section class="hero panel">${arg ? `<img src="${attr(imgUrl(arg))}" alt="">` : ""}<div class="hero-band">${o.kicker ? `<div class="kicker">${inline(o.kicker)}</div>` : ""}<div class="hero-title">${inline(o.title || "")}</div>` +
+      (o.quote ? `<div class="hero-quote">${o.avatar ? `<img src="${attr(imgUrl(o.avatar))}" alt="">` : ""}<div><i>${inline(o.quote)}</i>${o.by ? `<small>— ${inline(o.by)}</small>` : ""}</div></div>` : "") + `</div></section>`;
+  }
+  if (kind === "section") {
+    const [t, sub] = arg.split("|").map(x => x.trim());
+    return `<section class="sec-panel panel">${t ? `<div class="sec-head"><h2 id="${attr(slug(t))}">${inline(t)}</h2>${sub ? `<p>${inline(sub)}</p>` : ""}</div>` : ""}${blocks(inner)}</section>`;
+  }
+  if (kind === "tiles") {
+    const items = inner.split("\n").map(l => l.match(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]\s*(\S+)?/)).filter(Boolean);
+    return `<div class="tiles${items.length === 2 ? " two" : ""}">` + items.map(([, t, l, img]) => {
+      const sp = SPECIAL[t.trim().toLowerCase()] ? t.trim().toLowerCase() : null;
+      const id = sp || findPage(t); const p = id && pages.get(id);
+      return `<a class="tile" href="#/${attr(id || slug(t))}"${id ? "" : ' style="color:var(--missing)"'}><img src="${attr(imgUrl(img || (p && p.image)))}" alt="" loading="lazy"><span>${inline(l || esc(p ? p.title : t))}</span></a>`;
+    }).join("") + `</div>`;
+  }
+  if (kind === "links") {
+    return `<div class="linkrow">` + inner.split("\n").map(l => l.match(/\[([^\]]+)\]\(\s*([^)\s]+)\s*\)\s*(\S+)?\s*(mono)?/)).filter(Boolean).map(([, t, u, ic, mono]) => {
+      const ext = /^https?:/i.test(u);
+      return `<a href="${attr(u)}"${ext ? ' target="_blank" rel="noopener"' : ""}>${ic ? `<img src="${attr(imgUrl(ic))}" alt=""${mono ? ' class="mono"' : ""}>` : ""}${inline(t)}</a>`;
+    }).join("") + `</div>`;
+  }
+  if (kind === "stats") {
+    return `<div class="stats">` + inner.split("\n").map(l => l.split("|").map(x => x.trim())).filter(([k, t]) => k && t).map(([k, t]) => `<div class="stat"><b data-stat="${attr(k)}">…</b><span>${inline(t)}</span></div>`).join("") + `</div>`;
+  }
   return blocks(inner);
 }
 
@@ -369,6 +398,7 @@ function renderCharacter(p, opts = {}) {
 }
 function renderPage(p, opts = {}) {
   if (p.type === "character") return renderCharacter(p, opts);
+  if (p.id === "home") return `<div class="home">${!opts.preview && canEdit("home") ? `<div class="home-edit"><a class="act" href="#/edit/home">${ICON.edit}<span>Edit the main page</span></a></div>` : ""}<div class="md home">${md(p.body)}</div></div>`;
   const accent = p.accent || "";
   const lock = !opts.preview && lockOf(p.id);
   return `<div class="page"${accent ? ` style="--accent-text:${attr(accent)}"` : ""}>
@@ -381,14 +411,14 @@ function renderPage(p, opts = {}) {
 }
 
 // ---------- layout: top bar, game tabs, page strip, contents ----------
-let curGame = "";
+let curGame = "", stripGame = "", stripCur = "";
 function navLinks() {
   const nav = [["#/", "Main Page"], ["#/recent", "Recent changes"], ["#/random", "Random page"], ["#/users", "Users"], ["#/ranks", "Ranks"]];
   if (me) nav.push(["#/new", "Create a page"], ["#/tools", "Tools"]);
   return nav;
 }
 function renderTop() {
-  $("#gameTabs").innerHTML = GAMES.map(g => `<a href="#/${g.id === "wiki" ? (pages.has("wiki/staff") ? "wiki/staff" : "recent") : g.id}" class="${curGame === g.id ? "on" : ""}">${esc(g.name)}</a>`).join("");
+  $("#gameTabs").innerHTML = GAMES.map(g => `<button type="button" data-game="${g.id}" class="${stripGame === g.id ? "on" : ""}" aria-expanded="${stripGame === g.id}">${esc(g.name)}</button>`).join("");
   const b = $("#accountBtn");
   if (me) { b.href = "#/account"; b.innerHTML = `<span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${esc(rankOf(me.rank).color)};border:1px solid var(--line);margin-right:6px"></span>${esc(me.name)}`; }
   else { b.href = "#/login"; b.textContent = "Sign in"; }
@@ -399,7 +429,9 @@ function renderTop() {
 }
 const menuPages = gid => [...pages.values()].filter(p => p.game === gid && !p.hidden).sort((a, b) => a.order - b.order || a.title.localeCompare(b.title));
 function renderStrip(currentId) {
+  if (currentId !== undefined) stripCur = currentId; else currentId = stripCur;
   const st = $("#strip");
+  const curGame = stripGame;
   if (!curGame) { st.hidden = true; return; }
   const list = menuPages(curGame);
   const cur = pages.get(currentId);
@@ -426,13 +458,13 @@ let tocObs;
 function renderSide(p) {
   const col = $("#tocCol");
   if (tocObs) tocObs.disconnect();
-  if (!p || p.type === "character") { col.innerHTML = ""; col.hidden = true; return; }
+  if (!p || p.type === "character" || p.id === "home") { col.innerHTML = ""; col.hidden = true; return; }
   col.hidden = false;
   const r = server.get(p.id);
   const heads = [...document.querySelectorAll("#page .md h2[id], #page .md h3[id]")];
-  col.innerHTML = (r && r.updated ? `<div class="toc"><h4>Last modified</h4><div class="meta">${esc(ago(r.updated))}${r.by ? " by " + userLink(r.by) : ""}</div></div>` : "") +
-    (heads.length ? `<nav class="toc"><a href="#" data-top style="margin-bottom:4px">↑ Back to top</a><h4>Contents</h4>${heads.map(h => `<a href="#/${attr(p.id)}#${attr(h.id)}" data-to="${attr(h.id)}" class="${h.tagName === "H3" ? "l3" : ""}">${esc(h.textContent)}</a>`).join("")}</nav>` : "");
-  if (!col.innerHTML) col.hidden = true;
+  col.innerHTML = `<div class="toc-in">` + (r && r.updated ? `<div class="toc"><h4>Last modified</h4><div class="meta">${esc(ago(r.updated))}${r.by ? " by " + userLink(r.by) : ""}</div></div>` : "") +
+    (heads.length ? `<nav class="toc"><a href="#" data-top style="margin-bottom:4px">↑ Back to top</a><h4>Contents</h4>${heads.map(h => `<a href="#/${attr(p.id)}#${attr(h.id)}" data-to="${attr(h.id)}" class="${h.tagName === "H3" ? "l3" : ""}">${esc(h.textContent)}</a>`).join("")}</nav>` : "") + `</div>`;
+  if (!col.querySelector(".toc")) { col.innerHTML = ""; col.hidden = true; }
   if (heads.length && "IntersectionObserver" in window) {
     tocObs = new IntersectionObserver(es => es.forEach(e => {
       if (!e.isIntersecting) return;
@@ -440,6 +472,27 @@ function renderSide(p) {
     }), { rootMargin: "-130px 0px -65% 0px" });
     heads.forEach(h => tocObs.observe(h));
   }
+}
+let statCache = null, statAt = 0;
+async function fillStats() {
+  const els = [...document.querySelectorAll("[data-stat]")];
+  if (!els.length) return;
+  const fmt = n => n == null ? "—" : Number(n).toLocaleString();
+  const local = { pages: pages.size };
+  const want = [...new Set(els.map(e => e.dataset.stat))];
+  const places = [...new Set(want.filter(k => /^players:\d+$/.test(k)).map(k => k.slice(8)))];
+  let data = {};
+  if (API) {
+    if (!statCache || Date.now() - statAt > 60000) {
+      try { statCache = await api("/api/stats" + (places.length ? "?places=" + places.join(",") : "")); statAt = Date.now(); } catch { statCache = {}; }
+    }
+    data = statCache || {};
+  }
+  els.forEach(e => {
+    const k = e.dataset.stat;
+    const v = k in local ? local[k] : k.startsWith("players:") ? (data.players || {})[k.slice(8)] : data[k];
+    e.textContent = fmt(v);
+  });
 }
 function toast(t) { const el = $("#toast"); el.textContent = t; el.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => el.hidden = true, 1800); }
 function setTheme(t) {
@@ -476,6 +529,7 @@ let dirty = false;
 const route = () => decodeURIComponent(location.hash.replace(/^#\/?/, "").split("#")[0]) || "home";
 function show(html, title, page) {
   $("#page").innerHTML = page ? html : `<div class="page">${html}</div>`;
+  fillStats();
   document.title = title ? title + " - Overheavem's Wiki" : "Overheavem's Wiki";
   renderSide(page || null);
 }
@@ -490,6 +544,7 @@ function render() {
   $("#bg").style.backgroundImage = site.background ? `url("${String(site.background).replace(/["\\]/g, "")}")` : "";
   const gp = pages.get(r) || pages.get(findPage(r) || "");
   curGame = gp ? (gp.id === "home" ? "" : gp.game) : /^(recent|users|ranks|user\/|history\/|change\/)/.test(r) ? "wiki" : r.startsWith("edit/") || r.startsWith("new") ? curGame : "";
+  stripGame = curGame;
   renderTop(); renderStrip(gp ? gp.id : r);
   if (r === "random") { const list = [...pages.keys()].filter(id => id !== "home"); location.replace("#/" + list[Math.floor(Math.random() * list.length)]); return; }
   if (r === "login") return renderLogin();
@@ -859,7 +914,7 @@ function renderEditor(id, isNew) {
     </div>`, isNew ? "Create a page" : "Editing " + existing.title);
 
   let timer;
-  const preview = () => { clearTimeout(timer); timer = setTimeout(() => { const pv = $("#preview"); if (pv) pv.innerHTML = renderPage(normalize(d, d.id), { preview: true }); }, 150); };
+  const preview = () => { clearTimeout(timer); timer = setTimeout(() => { const pv = $("#preview"); if (pv) { pv.innerHTML = renderPage(normalize(d, d.id), { preview: true }); fillStats(); } }, 150); };
   const charFields = () => {
     const box = $("#charFields");
     $("#bodyLabel").textContent = d.type === "character" ? "Extra text (shown after the ultimates: trivia, notes, etc.)" : "Page text";
@@ -960,6 +1015,11 @@ document.addEventListener("click", e => {
   if (to) { e.preventDefault(); const h = document.getElementById(to.dataset.to); if (h) h.scrollIntoView(); return; }
   if (e.target.closest("[data-top]")) { e.preventDefault(); window.scrollTo(0, 0); return; }
   if (!e.target.closest("#moreMenu, #moreBtn, #searchForm") || e.target.closest("#moreMenu a, #searchLive a")) closePops();
+});
+$("#gameTabs").addEventListener("click", e => {
+  const b = e.target.closest("[data-game]"); if (!b) return;
+  stripGame = stripGame === b.dataset.game ? "" : b.dataset.game;
+  renderTop(); renderStrip();
 });
 $("#moreBtn").onclick = () => { const open = $("#moreMenu").hidden; closePops(); $("#moreMenu").hidden = !open; $("#moreBtn").setAttribute("aria-expanded", String(open)); };
 $("#themeBtn").onclick = () => setTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
