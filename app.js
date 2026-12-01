@@ -334,11 +334,15 @@ function charTabs(p) {
   return `<div class="tabs"><div class="tab-btns" role="tablist">${sets.map(([t], i) => `<button type="button" role="tab" class="${i ? "" : "on"}">${esc(t)}</button>`).join("")}</div>` +
     sets.map(([, h], i) => `<div class="tab-pane${i ? "" : " on"}">${h}</div>`).join("") + `</div>`;
 }
+const charGroup = x => { const r = (x.info || []).find(i => /availab|group|type/i.test(i.label || "")); return r ? String(r.value || "") : ""; };
+const gameChars = gid => [...pages.values()].filter(x => x.type === "character" && x.game === gid).sort((a, b) => a.order - b.order || a.title.localeCompare(b.title));
 function roster(p) {
-  const list = [...pages.values()].filter(x => x.type === "character" && x.game === p.game).sort((a, b) => a.order - b.order || a.title.localeCompare(b.title));
+  const list = gameChars(p.game);
   if (list.length < 2) return "";
-  const group = x => { const r = (x.info || []).find(i => /availab|group|type/i.test(i.label || "")); return r ? r.value : x.subtitle; };
-  return `<nav class="roster panel" aria-label="Characters">${list.map(x => `<a href="#/${attr(x.id)}" class="${x.id === p.id ? "on" : ""}"${x.id === p.id ? ' aria-current="page"' : ""}><span class="ring"><img src="${attr(imgUrl(x.image))}" alt="" loading="lazy"></span><b>${esc(x.title)}</b><small>${esc(group(x) || "")}</small></a>`).join("")}</nav>`;
+  const groups = [];
+  for (const x of list) { const g = charGroup(x); let grp = groups.find(y => y.name === g); if (!grp) groups.push(grp = { name: g, list: [] }); grp.list.push(x); }
+  const card = x => `<a href="#/${attr(x.id)}" class="${x.id === p.id ? "on" : ""}"${x.id === p.id ? ' aria-current="page"' : ""}><span class="ring"><img src="${attr(imgUrl(x.image))}" alt="" loading="lazy"></span><b>${esc(x.title)}</b><small>${esc(x.subtitle || "")}</small></a>`;
+  return `<nav class="roster panel" aria-label="Characters">${groups.map(g => `<div class="rgroup">${g.name ? `<span class="rlabel">${esc(g.name)}</span>` : ""}<div class="rlist">${g.list.map(card).join("")}</div></div>`).join("")}</nav>`;
 }
 function renderCharacter(p, opts = {}) {
   const info = (p.info || []).filter(r => r && (r.label || r.value));
@@ -511,6 +515,11 @@ function render() {
   }
   if (id !== r) history.replaceState(null, "", "#/" + id);
   const p = pages.get(id);
+  if (/\/characters$/.test(id)) {
+    const chars = gameChars(p.game);
+    if (chars.length) { const last = store.get("ow_char_" + p.game); location.replace("#/" + (chars.some(c => c.id === last) ? last : chars[0].id)); return; }
+  }
+  if (p.type === "character") store.set("ow_char_" + p.game, p.id);
   show(renderPage(p), id === "home" ? "" : p.title, p);
   const anchor = location.hash.split("#")[2];
   const el = anchor && document.getElementById(anchor);
