@@ -25,7 +25,7 @@ Worker → **Settings → Variables and Secrets → Add**:
   To remove someone, take them out of this list: they're signed out right away.
 - `DISCORD_WEBHOOK` (**Secret**, optional): a Discord webhook URL. Every edit, delete
   and undo posts a short line there.
-- `SITE_URL` (Text, optional): the wiki's address, e.g. `https://overheavemswiki.gg`,
+- `SITE_URL` (Text, optional): the wiki's address, e.g. `https://yourdomain.com`,
   so the Discord messages link to the page.
 
 Deploy.
@@ -33,14 +33,14 @@ Deploy.
 ## 4. Hide your account name from the API address (recommended)
 The default Worker address is `overheavems-wiki.<your-account>.workers.dev`, which
 has your Cloudflare account name in it. Since the wiki's domain is on Cloudflare too:
-Worker → **Settings → Domains & Routes → Add → Custom domain** → `api.overheavemswiki.gg`.
+Worker → **Settings → Domains & Routes → Add → Custom domain** → `api.yourdomain.com`.
 
 ## 5. Connect the site
 Put the Worker's address in [`../config.js`](../config.js):
 
-    api: "https://api.overheavemswiki.gg"
+    api: "https://api.yourdomain.com"
 
-Commit. Opening `https://api.overheavemswiki.gg/api` in a browser should show `{"ok":true,...}`.
+Commit. Opening `https://api.yourdomain.com/api` in a browser should show `{"ok":true,...}`.
 Then sign in on the site: footer → **Admin sign-in**.
 
 ## Notes
