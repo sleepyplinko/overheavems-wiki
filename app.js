@@ -100,7 +100,7 @@ async function loadMe() {
   if (!API || !session) { me = null; return; }
   try { const j = await api("/api/me"); me = j.user; if (!me) signOutLocal(); } catch { }
 }
-function signOutLocal() { session = null; me = null; store.del("ow_session"); renderRail(); }
+function signOutLocal() { session = null; me = null; store.del("ow_session"); renderTop(); }
 
 // ---------- permissions ----------
 const rankOf = key => ranks.find(r => r.key === key) || { key, name: key || "Member", color: "#6b7280", ord: 1, perms: [] };
@@ -316,19 +316,6 @@ function entryList(list, title, opts = {}) {
     : `<div class="passives">${items.map(box).join("")}</div>`;
   return `<h2 id="${slug(title)}">${esc(title)}</h2>${body}`;
 }
-function renderBody(p) {
-  if (p.type !== "character") return `<div class="md">${md(p.body)}</div>`;
-  const info = (p.info || []).filter(r => r && (r.label || r.value));
-  const box = `<aside class="infobox"><div class="ib-title">${esc(p.title)}${p.subtitle ? `<span class="ib-sub">${esc(p.subtitle)}</span>` : ""}</div><img src="${attr(imgUrl(p.image))}" alt="${attr(p.title)}">` +
-    (info.length ? `<table>${info.map(r => `<tr><th>${inline(esc(r.label))}</th><td>${inline(esc(r.value))}</td></tr>`).join("")}</table>` : "") + `</aside>`;
-  return `<div class="md char">${box}` +
-    entryList(p.passives, "Passives") + `<div class="clear"></div>` +
-    entryList(p.moves, "Moves", { grid: true, images: true }) +
-    entryList(p.combos, "Combos") +
-    entryList(p.ultimates, "Ultimate") +
-    entryList(p.variants, "Ultimate Variants", { hideEmpty: true }) +
-    (p.body ? md(p.body) : "") + `</div>`;
-}
 function pageActions(id) {
   const a = [`<button class="act" data-share title="Copy link">${ICON.share}<span>Share</span></button>`];
   if (pages.has(id)) {
@@ -338,11 +325,49 @@ function pageActions(id) {
   }
   return a.join("");
 }
+function renderBody(p) {
+  return `<div class="md">${md(p.body)}</div>`;
+}
+function charTabs(p) {
+  const sets = [["Moves", p.moves, { grid: true, images: true }], ["Combos", p.combos, {}], ["Ultimate", p.ultimates, {}], ["Ultimate Variants", p.variants, { hideEmpty: true }]]
+    .map(([t, list, o]) => [t, entryList(list, t, o).replace(/^<h2[^>]*>.*?<\/h2>/, "")]).filter(([, h]) => h);
+  return `<div class="tabs"><div class="tab-btns" role="tablist">${sets.map(([t], i) => `<button type="button" role="tab" class="${i ? "" : "on"}">${esc(t)}</button>`).join("")}</div>` +
+    sets.map(([, h], i) => `<div class="tab-pane${i ? "" : " on"}">${h}</div>`).join("") + `</div>`;
+}
+function roster(p) {
+  const list = [...pages.values()].filter(x => x.type === "character" && x.game === p.game).sort((a, b) => a.order - b.order || a.title.localeCompare(b.title));
+  if (list.length < 2) return "";
+  const group = x => { const r = (x.info || []).find(i => /availab|group|type/i.test(i.label || "")); return r ? r.value : x.subtitle; };
+  return `<nav class="roster panel" aria-label="Characters">${list.map(x => `<a href="#/${attr(x.id)}" class="${x.id === p.id ? "on" : ""}"${x.id === p.id ? ' aria-current="page"' : ""}><span class="ring"><img src="${attr(imgUrl(x.image))}" alt="" loading="lazy"></span><b>${esc(x.title)}</b><small>${esc(group(x) || "")}</small></a>`).join("")}</nav>`;
+}
+function renderCharacter(p, opts = {}) {
+  const info = (p.info || []).filter(r => r && (r.label || r.value));
+  const r = server.get(p.id), lock = !opts.preview && lockOf(p.id);
+  const accent = p.accent ? ` style="--accent-text:${attr(p.accent)}"` : "";
+  return (opts.preview ? "" : roster(p)) + `<div class="char-row"${accent}>
+    <aside class="char-side panel">
+      ${opts.preview ? "" : crumbs(p)}
+      <div><h1>${esc(p.title || "Untitled")}</h1>${p.subtitle ? `<div class="from">${esc(p.subtitle)}</div>` : ""}</div>
+      <img class="portrait" src="${attr(imgUrl(p.image))}" alt="${attr(p.title)}">
+      ${info.length ? `<div class="facts box">${info.map(i => `<b>${inline(esc(i.label))}</b><span>${inline(esc(i.value))}</span>`).join("")}</div>` : ""}
+      ${!opts.preview && r && r.updated ? `<div class="from">Last edited ${esc(ago(r.updated))}${r.by ? " by " + userLink(r.by) : ""}</div>` : ""}
+      ${lock ? `<div class="from">${esc(rankOf(lock).name)} and up can edit</div>` : ""}
+      ${opts.preview ? "" : `<div class="actions">${pageActions(p.id)}</div>`}
+    </aside>
+    <div class="char-main page md">
+      ${p.intro ? `<div class="intro">${md(p.intro)}</div>` : ""}
+      ${entryList(p.passives, "Passives")}
+      ${charTabs(p)}
+      ${p.body ? md(p.body) : ""}
+    </div>
+  </div>`;
+}
 function renderPage(p, opts = {}) {
+  if (p.type === "character") return renderCharacter(p, opts);
   const accent = p.accent || "";
   const lock = !opts.preview && lockOf(p.id);
-  return `<div${accent ? ` style="--accent-text:${attr(accent)}"` : ""}>
-    <div class="page-head"><div>${crumbs(p)}<h1>${esc(p.title || "Untitled")}</h1><div class="from">From Overheavem's Wiki${lock ? ` · <span class="lockmark">${ICON.lock.replace("<svg", '<svg style="width:12px;height:12px;vertical-align:-1px"')} ${esc(rankOf(lock).name)}+ can edit</span>` : ""}</div></div>
+  return `<div class="page"${accent ? ` style="--accent-text:${attr(accent)}"` : ""}>
+    <div class="page-head"><div>${crumbs(p)}<h1>${esc(p.title || "Untitled")}</h1><div class="from">From Overheavem's Wiki${lock ? ` · ${esc(rankOf(lock).name)} and up can edit` : ""}</div></div>
       ${opts.preview ? "" : `<div class="actions">${pageActions(p.id)}</div>`}</div>
     ${p.intro ? `<div class="intro md">${md(p.intro)}</div>` : ""}
     ${renderBody(p)}
@@ -350,73 +375,74 @@ function renderPage(p, opts = {}) {
   </div>`;
 }
 
-// ---------- layout: rail, drawer, search, contents, sticky ----------
-function renderRail() {
-  const b = $("#adminBtn");
-  if (me) {
-    b.href = "#/account"; b.title = me.name; b.classList.add("me");
-    b.innerHTML = `<span style="width:28px;height:28px;border-radius:50%;display:grid;place-items:center;color:#fff;background:${esc(rankOf(me.rank).color)};border:1.5px solid #000">${esc(me.name[0].toUpperCase())}</span>`;
-  } else {
-    b.href = "#/login"; b.title = "Sign in"; b.classList.remove("me");
-    b.innerHTML = '<svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>';
-  }
+// ---------- layout: top bar, game tabs, page strip, contents ----------
+let curGame = "";
+function navLinks() {
+  const nav = [["#/", "Main Page"], ["#/recent", "Recent changes"], ["#/random", "Random page"], ["#/users", "Users"], ["#/ranks", "Ranks"]];
+  if (me) nav.push(["#/new", "Create a page"], ["#/tools", "Tools"]);
+  return nav;
+}
+function renderTop() {
+  $("#gameTabs").innerHTML = GAMES.map(g => `<a href="#/${g.id === "wiki" ? (pages.has("wiki/staff") ? "wiki/staff" : "recent") : g.id}" class="${curGame === g.id ? "on" : ""}">${esc(g.name)}</a>`).join("");
+  const b = $("#accountBtn");
+  if (me) { b.href = "#/account"; b.innerHTML = `<span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${esc(rankOf(me.rank).color)};border:1px solid var(--line);margin-right:6px"></span>${esc(me.name)}`; }
+  else { b.href = "#/login"; b.textContent = "Sign in"; }
   $("#adminLink").textContent = me ? "Account" : "Sign in";
   $("#adminLink").href = me ? "#/account" : "#/login";
+  $("#moreMenu").innerHTML = `<h4>Navigation</h4>${navLinks().map(([h, t]) => `<a href="${h}">${t}</a>`).join("")}` +
+    GAMES.map(g => `<h4>${esc(g.menu || g.name)}</h4>${menuPages(g.id).map(p => `<a href="#/${attr(p.id)}">${esc(p.title)}</a>`).join("")}`).join("");
 }
-function renderDrawer() {
-  const visible = [...pages.values()].filter(p => !p.hidden);
-  const nav = [["#/", "Main Page"], ["#/recent", "Recent changes"], ["#/random", "Random page"], ["#/users", "Users"], ["#/ranks", "Ranks"]];
-  if (me) nav.push(["#/new", "Create a page"], ["#/tools", "Tools"]); else nav.push(["#/login", "Sign in / Create account"]);
-  const cols = [`<div class="drawer-col"><h4>Navigation</h4>${nav.map(([h, t]) => `<a href="${h}">${t}</a>`).join("")}</div>`];
-  for (const g of GAMES) {
-    const list = visible.filter(p => p.game === g.id).sort((a, b) => a.order - b.order || a.title.localeCompare(b.title));
-    if (!list.length && !pages.has(g.id)) continue;
-    cols.push(`<div class="drawer-col"><h4>${esc(g.menu || g.name)}</h4>${pages.has(g.id) ? `<a href="#/${g.id}">${esc(g.name)} home</a>` : ""}${list.map(p => `<a href="#/${attr(p.id)}">${esc(p.title)}</a>`).join("")}</div>`);
-  }
-  $("#drawerCols").innerHTML = cols.join("");
-  $("#drawerStats").innerHTML = `<span>${pages.size} pages</span>`;
+const menuPages = gid => [...pages.values()].filter(p => p.game === gid && !p.hidden).sort((a, b) => a.order - b.order || a.title.localeCompare(b.title));
+function renderStrip(currentId) {
+  const st = $("#strip");
+  if (!curGame) { st.hidden = true; return; }
+  const list = menuPages(curGame);
+  const cur = pages.get(currentId);
+  const parent = cur && cur.type === "character" ? findPage(curGame + "/characters") : null;
+  let html = "";
+  if (pages.has(curGame)) html += `<a href="#/${curGame}" class="${currentId === curGame ? "on" : ""}">Home</a>`;
+  html += list.map(p => `<a href="#/${attr(p.id)}" class="${p.id === currentId || p.id === parent ? "on" : ""}">${esc(p.title)}</a>`).join("");
+  if (curGame === "wiki") html += `<span class="sep"></span>` + [["recent", "Recent changes"], ["users", "Users"], ["ranks", "Ranks"]].map(([id, t]) => `<a href="#/${id}" class="${currentId === id ? "on" : ""}">${t}</a>`).join("");
+  st.innerHTML = html; st.hidden = !html;
 }
-function closePops() { $("#drawer").hidden = true; $("#searchPop").hidden = true; $("#menuBtn").classList.remove("on"); $("#searchBtn").classList.remove("on"); }
-function toggleDrawer() {
-  const open = $("#drawer").hidden; closePops();
-  if (open) { renderDrawer(); $("#drawer").hidden = false; $("#menuBtn").classList.add("on"); }
-}
-function toggleSearch() {
-  const open = $("#searchPop").hidden; closePops();
-  if (open) { $("#searchPop").hidden = false; $("#searchBtn").classList.add("on"); $("#searchInput").focus(); liveSearch(); }
+function closePops() {
+  $("#moreMenu").hidden = true; $("#moreBtn").setAttribute("aria-expanded", "false");
+  $("#searchLive").hidden = true;
 }
 let liveSel = -1;
 function liveSearch() {
-  const q = $("#searchInput").value.trim();
+  const q = $("#searchInput").value.trim(), box = $("#searchLive");
   liveSel = -1;
-  $("#searchLive").innerHTML = q ? search(q).slice(0, 8).map(x => `<a href="#/${attr(x.p.id)}"><b>${esc(x.p.title)}</b><small>${esc(gameById(x.p.game).name)}${x.p.subtitle ? " · " + esc(x.p.subtitle) : ""}</small></a>`).join("") || `<small style="padding:6px 10px;display:block">No pages found. Press Enter to search everything.</small>` : "";
+  if (!q) { box.hidden = true; return; }
+  box.innerHTML = search(q).slice(0, 8).map(x => `<a href="#/${attr(x.p.id)}"><b>${esc(x.p.title)}</b><small>${esc(gameById(x.p.game).name)}${x.p.subtitle ? " · " + esc(x.p.subtitle) : ""}</small></a>`).join("") || `<small style="padding:6px 10px;display:block">No pages found. Press Enter to search everything.</small>`;
+  box.hidden = false;
 }
-let tocObs, stickyObs;
+let tocObs;
 function renderSide(p) {
   const col = $("#tocCol");
-  if (tocObs) tocObs.disconnect(); if (stickyObs) stickyObs.disconnect();
-  $("#sticky").hidden = true;
-  if (!p) { col.innerHTML = ""; return; }
+  if (tocObs) tocObs.disconnect();
+  if (!p || p.type === "character") { col.innerHTML = ""; col.hidden = true; return; }
+  col.hidden = false;
   const r = server.get(p.id);
   const heads = [...document.querySelectorAll("#page .md h2[id], #page .md h3[id]")];
   col.innerHTML = (r && r.updated ? `<div class="toc"><h4>Last modified</h4><div class="meta">${esc(ago(r.updated))}${r.by ? " by " + userLink(r.by) : ""}</div></div>` : "") +
     (heads.length ? `<nav class="toc"><a href="#" data-top style="margin-bottom:4px">↑ Back to top</a><h4>Contents</h4>${heads.map(h => `<a href="#/${attr(p.id)}#${attr(h.id)}" data-to="${attr(h.id)}" class="${h.tagName === "H3" ? "l3" : ""}">${esc(h.textContent)}</a>`).join("")}</nav>` : "");
+  if (!col.innerHTML) col.hidden = true;
   if (heads.length && "IntersectionObserver" in window) {
     tocObs = new IntersectionObserver(es => es.forEach(e => {
       if (!e.isIntersecting) return;
       col.querySelectorAll("a[data-to]").forEach(a => a.classList.toggle("on", a.dataset.to === e.target.id));
-    }), { rootMargin: "0px 0px -70% 0px" });
+    }), { rootMargin: "-130px 0px -65% 0px" });
     heads.forEach(h => tocObs.observe(h));
-  }
-  const h1 = document.querySelector("#page .page-head h1");
-  if (h1 && "IntersectionObserver" in window) {
-    $("#stickyTitle").textContent = p.title;
-    $("#stickyActions").innerHTML = pageActions(p.id);
-    stickyObs = new IntersectionObserver(([e]) => { $("#sticky").hidden = e.isIntersecting || e.boundingClientRect.top > 0; });
-    stickyObs.observe(h1);
   }
 }
 function toast(t) { const el = $("#toast"); el.textContent = t; el.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => el.hidden = true, 1800); }
+function setTheme(t) {
+  if (t === "dark") document.documentElement.dataset.theme = "dark"; else delete document.documentElement.dataset.theme;
+  store.set("ow_theme", t);
+  $("#themeBtn").title = $("#themeBtn").ariaLabel = t === "dark" ? "Light mode" : "Dark mode";
+  document.querySelector('meta[name="theme-color"]').content = t === "dark" ? "#15171c" : "#c9cdd3";
+}
 
 // ---------- search ----------
 function pageText(p) {
@@ -443,7 +469,7 @@ function search(q) {
 let dirty = false;
 const route = () => decodeURIComponent(location.hash.replace(/^#\/?/, "").split("#")[0]) || "home";
 function show(html, title, page) {
-  $("#page").innerHTML = html;
+  $("#page").innerHTML = page ? html : `<div class="page">${html}</div>`;
   document.title = title ? title + " - Overheavem's Wiki" : "Overheavem's Wiki";
   renderSide(page || null);
 }
@@ -456,7 +482,9 @@ function render() {
   $("#notice").hidden = !site.notice;
   $("#notice").innerHTML = site.notice ? md(site.notice) : "";
   $("#bg").style.backgroundImage = site.background ? `url("${String(site.background).replace(/["\\]/g, "")}")` : "";
-  renderRail();
+  const gp = pages.get(r) || pages.get(findPage(r) || "");
+  curGame = gp ? (gp.id === "home" ? "" : gp.game) : /^(recent|users|ranks|user\/|history\/|change\/)/.test(r) ? "wiki" : r.startsWith("edit/") || r.startsWith("new") ? curGame : "";
+  renderTop(); renderStrip(gp ? gp.id : r);
   if (r === "random") { const list = [...pages.keys()].filter(id => id !== "home"); location.replace("#/" + list[Math.floor(Math.random() * list.length)]); return; }
   if (r === "login") return renderLogin();
   if (r === "account") return renderAccount();
@@ -920,12 +948,13 @@ document.addEventListener("click", e => {
   const to = e.target.closest("[data-to]");
   if (to) { e.preventDefault(); const h = document.getElementById(to.dataset.to); if (h) h.scrollIntoView(); return; }
   if (e.target.closest("[data-top]")) { e.preventDefault(); window.scrollTo(0, 0); return; }
-  if (!e.target.closest("#drawer, #searchPop, #menuBtn, #searchBtn")) closePops();
-  else if (e.target.closest("#drawer a, #searchLive a")) closePops();
+  if (!e.target.closest("#moreMenu, #moreBtn, #searchForm") || e.target.closest("#moreMenu a, #searchLive a")) closePops();
 });
-$("#menuBtn").onclick = toggleDrawer;
-$("#searchBtn").onclick = toggleSearch;
+$("#moreBtn").onclick = () => { const open = $("#moreMenu").hidden; closePops(); $("#moreMenu").hidden = !open; $("#moreBtn").setAttribute("aria-expanded", String(open)); };
+$("#themeBtn").onclick = () => setTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
+setTheme(document.documentElement.dataset.theme === "dark" ? "dark" : "light");
 $("#searchInput").addEventListener("input", liveSearch);
+$("#searchInput").addEventListener("focus", liveSearch);
 $("#searchInput").addEventListener("keydown", e => {
   const items = [...document.querySelectorAll("#searchLive a")];
   if (e.key === "ArrowDown" || e.key === "ArrowUp") {
@@ -938,11 +967,11 @@ $("#searchInput").addEventListener("keydown", e => {
 $("#searchForm").onsubmit = e => {
   e.preventDefault();
   const sel = document.querySelectorAll("#searchLive a")[liveSel];
-  if (sel) { location.hash = sel.getAttribute("href"); return; }
-  const q = $("#searchInput").value.trim(); if (q) location.hash = "#/search/" + encodeURIComponent(q);
+  if (sel) { location.hash = sel.getAttribute("href"); $("#searchInput").blur(); return; }
+  const q = $("#searchInput").value.trim(); if (q) { location.hash = "#/search/" + encodeURIComponent(q); $("#searchInput").blur(); }
 };
 document.addEventListener("keydown", e => {
-  if (e.key === "/" && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { e.preventDefault(); toggleSearch(); }
+  if (e.key === "/" && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { e.preventDefault(); $("#searchInput").focus(); }
   if (e.key === "Escape") closePops();
 });
 
@@ -955,7 +984,7 @@ render();
   if (!API) return;
   await Promise.all([loadServer(), loadRanks(), loadMe()]);
   const r = route();
-  if (!dirty) render(); else renderRail();
+  if (!dirty) render(); else renderTop();
   void r;
 })();
 
