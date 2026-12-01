@@ -17,6 +17,7 @@
   --accent: #1d4ed8;
   --page-bg: #c9cdd3;
   --r: 10px;
+  --width: 1180px;                     /* page width; everything is centered in it */
   --solid: #f4f4f5;                      /* menus, selected tab, focused input */
 }
 * { box-sizing: border-box; }
@@ -46,7 +47,7 @@ input, select, textarea, button, .rank, .perm-table th * { -webkit-text-stroke: 
 svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 
 /* top bar: logo, game tabs, search, theme, menu, account */
-.top-wrap { position: sticky; top: 0; z-index: 30; padding: 8px 8px 0; display: flex; flex-direction: column; gap: 6px; }
+.top-wrap { position: sticky; top: 0; z-index: 30; padding: 10px 16px 0; max-width: var(--width); margin: 0 auto; display: flex; flex-direction: column; gap: 6px; }
 .topbar { display: flex; align-items: center; gap: 14px; padding: 10px 14px; flex-wrap: wrap; position: relative; z-index: 2; }
 .brand { display: flex; align-items: center; gap: 10px; color: var(--text); white-space: nowrap; }
 .brand:hover { text-decoration: none; }
@@ -73,13 +74,13 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
 .more-menu a { display: block; padding: 5px 10px; border-radius: 6px; color: var(--text); }
 .more-menu a:hover { background: var(--fill2); text-decoration: none; }
 .more-menu h4 { margin: 6px 10px 2px; font-size: 12px; color: var(--sub); -webkit-text-stroke: 0; }
-.strip { display: flex; gap: 6px; padding: 7px 10px; overflow-x: auto; font-size: 15px; }
+.strip { display: flex; justify-content: safe center; gap: 6px; padding: 7px 10px; overflow-x: auto; font-size: 15px; }
 .strip .sep { width: var(--panel); background: var(--line); margin: 4px 6px; flex-shrink: 0; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 .search-live, .more-menu { background: var(--solid); box-shadow: 0 8px 30px rgba(0,0,0,.3); max-height: calc(100vh - 90px); overflow: auto; }
 
 /* character select */
-.roster { display: flex; gap: 14px; overflow-x: auto; padding: 12px 14px; margin-bottom: 14px; align-items: stretch; }
+.roster { display: flex; justify-content: safe center; gap: 14px; overflow-x: auto; padding: 12px 14px; margin-bottom: 14px; align-items: stretch; }
 .rgroup { display: flex; flex-direction: column; gap: 6px; flex-shrink: 0; }
 .rgroup + .rgroup { border-left: var(--panel) solid var(--line); padding-left: 14px; }
 .rlabel { font-size: 13px; color: var(--sub); padding-left: 4px; }
@@ -101,7 +102,7 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
 .char-main .tabs { margin-top: 18px; }
 .chips { display: flex; flex-direction: column; gap: 8px; }
 
-.wrap { padding: 12px 8px 8px; max-width: 1320px; margin: 0 auto; }
+.wrap { padding: 14px 16px 16px; max-width: var(--width); margin: 0 auto; }
 .notice { padding: 10px 16px; margin-bottom: 12px; }
 .notice p { margin: 2px 0; }
 .cols { display: flex; gap: 14px; align-items: flex-start; }
