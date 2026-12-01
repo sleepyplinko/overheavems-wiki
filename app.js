@@ -338,10 +338,8 @@ function crumbs(p) {
   if (p.section) { const sid = findPage(g.id + "/" + slug(p.section)); bits.push(sid && sid !== p.id ? `<a href="#/${sid}">${esc(p.section)}</a>` : esc(p.section)); }
   return bits.length ? `<div class="crumbs">${bits.join(" › ")}</div>` : "";
 }
-const STAT_SETS = {
-  move: [["input", "Input"], ["damage", "Damage"], ["cooldown", "Cooldown"]],
-  combo: [["input", "Inputs"], ["damage", "Damage"]]
-};
+const MOVE_STATS = [["damage", "Damage"], ["windup", "Windup"], ["cooldown", "Cooldown"], ["stun", "Stun"], ["blockable", "Blockable"], ["ragdoll", "Can Ragdoll"]];
+const STAT_SETS = { move: MOVE_STATS, combo: MOVE_STATS };
 function ytId(u) { const m = String(u).match(/(?:youtube\.com\/(?:watch\?v=|shorts\/|embed\/)|youtu\.be\/)([\w-]{6,})/i); return m ? m[1] : ""; }
 function mediaKind(u) {
   u = String(u || "").trim();
@@ -742,7 +740,7 @@ function pageLines(state) {
   out.push(`Game: ${d.game || ""}  Type: ${d.type || "article"}${d.hidden ? "  (not in menu)" : ""}`);
   if (d.image) out.push(`Picture: ${d.image}`);
   if (d.intro) out.push("", ...String(d.intro).split("\n"));
-  for (const k of LIST_KEYS) (d[k] || []).forEach(x => out.push(`[${k}] ${[x.name || x.label, x.value, x.input, x.damage, x.cooldown, x.desc, x.image, x.extra].filter(Boolean).join(" — ")}`));
+  for (const k of LIST_KEYS) (d[k] || []).forEach(x => out.push(`[${k}] ${[x.name || x.label, x.value, x.damage, x.windup, x.cooldown, x.stun, x.blockable, x.ragdoll, x.desc, x.image, x.extra].filter(Boolean).join(" — ")}`));
   if (d.body) out.push("", ...String(d.body).split("\n"));
   return out;
 }
@@ -884,12 +882,12 @@ function exportContent() {
 }
 
 // ---------- editor ----------
-const MOVE_FIELDS = [["name", "Name"], ["input", "Input (how to use it)"], ["damage", "Damage"], ["cooldown", "Cooldown"], ["desc", "Description", "ta"], ["image", "Picture or clip link (YouTube, Streamable, Medal, GIF, MP4)"], ["extra", "Extra rows, one per line: Label: value", "ta"]];
+const MOVE_FIELDS = [["name", "Name"], ...MOVE_STATS.map(([k, l]) => [k, l]), ["desc", "Description", "ta"], ["image", "Picture or clip link (square, 400×400; YouTube, Streamable, Medal, GIF, MP4)"], ["extra", "Extra rows, one per line: Label: value", "ta"]];
 const LIST_FIELDS = {
   info: { title: "Infobox rows", fields: [["label", "Label"], ["value", "Value"]] },
   passives: { title: "Passives", fields: [["name", "Name"], ["desc", "Description", "ta"], ["extra", "Extra rows, one per line: Label: value", "ta"]] },
   moves: { title: "Moves (shown in a 2×2 grid)", fields: MOVE_FIELDS },
-  combos: { title: "Combos", fields: [["name", "Name"], ["input", "Inputs (the sequence)"], ["damage", "Damage"], ["desc", "Description", "ta"], ["image", "Picture or clip link"], ["extra", "Extra rows, one per line: Label: value", "ta"]] },
+  combos: { title: "Combos", fields: MOVE_FIELDS },
   ultimates: { title: "Ultimate", fields: MOVE_FIELDS },
   variants: { title: "Ultimate variants (kept separate from combos)", fields: MOVE_FIELDS }
 };
@@ -975,9 +973,13 @@ function renderEditor(id, isNew) {
     box.innerHTML = LIST_KEYS.map(k => {
       const cfg = LIST_FIELDS[k];
       return `<div class="list-ed"><div class="row"><b>${cfg.title}</b><button class="btn" data-add="${k}" type="button">+ Add</button></div>` +
-        d[k].map((it, i) => `<div class="item"><div class="fields">${cfg.fields.map(([f, label, ta]) => ta
-          ? `<textarea data-li="${k}" data-i="${i}" data-f="${f}" placeholder="${label}">${esc(it[f])}</textarea>`
-          : `<input data-li="${k}" data-i="${i}" data-f="${f}" placeholder="${label}" value="${attr(it[f])}">`).join("")}</div>
+        d[k].map((it, i) => `<div class="item"><div class="fields">${cfg.fields.map(([f, label, ta]) => {
+          const wide = ta || ["name", "image", "label", "value"].includes(f) ? " wide" : "";
+          const small = MOVE_STATS.some(([m]) => m === f) ? `<small>${esc(label)}</small>` : "";
+          return ta
+            ? `<textarea class="${wide}" data-li="${k}" data-i="${i}" data-f="${f}" placeholder="${label}">${esc(it[f])}</textarea>`
+            : `<label class="fl${wide}">${small}<input data-li="${k}" data-i="${i}" data-f="${f}" placeholder="${small ? "___" : label}" value="${attr(it[f])}"></label>`;
+        }).join("")}</div>
           <div class="ctl"><button class="btn" type="button" data-mv="-1" data-l="${k}" data-i="${i}" title="Move up">↑</button><button class="btn" type="button" data-mv="1" data-l="${k}" data-i="${i}" title="Move down">↓</button><button class="btn bad" type="button" data-rm="1" data-l="${k}" data-i="${i}" title="Remove">×</button></div></div>`).join("") + `</div>`;
     }).join("");
   };
