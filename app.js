@@ -334,6 +334,7 @@ function crumbs(p) {
   const g = gameById(p.game);
   const bits = [];
   if (p.id !== g.id && pages.has(g.id)) bits.push(`<a href="#/${g.id}">${esc(g.name)}</a>`);
+  else if (g.id !== "wiki") bits.push(esc(g.name));
   if (p.section) { const sid = findPage(g.id + "/" + slug(p.section)); bits.push(sid && sid !== p.id ? `<a href="#/${sid}">${esc(p.section)}</a>` : esc(p.section)); }
   return bits.length ? `<div class="crumbs">${bits.join(" › ")}</div>` : "";
 }
@@ -437,7 +438,6 @@ function renderStrip(currentId) {
   const cur = pages.get(currentId);
   const parent = cur && cur.type === "character" ? findPage(curGame + "/characters") : null;
   let html = "";
-  if (pages.has(curGame)) html += `<a href="#/${curGame}" class="${currentId === curGame ? "on" : ""}">Home</a>`;
   html += list.map(p => `<a href="#/${attr(p.id)}" class="${p.id === currentId || p.id === parent ? "on" : ""}">${esc(p.title)}</a>`).join("");
   if (curGame === "wiki") html += `<span class="sep"></span>` + [["recent", "Recent changes"], ["users", "Users"], ["ranks", "Ranks"]].map(([id, t]) => `<a href="#/${id}" class="${currentId === id ? "on" : ""}">${t}</a>`).join("");
   st.innerHTML = html; st.hidden = !html;
@@ -546,6 +546,7 @@ function render() {
   curGame = gp ? (gp.id === "home" ? "" : gp.game) : /^(recent|users|ranks|user\/|history\/|change\/)/.test(r) ? "wiki" : r.startsWith("edit/") || r.startsWith("new") ? curGame : "";
   stripGame = curGame;
   renderTop(); renderStrip(gp ? gp.id : r);
+  if (GAMES.some(g => g.id === r) && !pages.has(r)) { location.replace("#/"); return; }
   if (r === "random") { const list = [...pages.keys()].filter(id => id !== "home"); location.replace("#/" + list[Math.floor(Math.random() * list.length)]); return; }
   if (r === "login") return renderLogin();
   if (r === "account") return renderAccount();

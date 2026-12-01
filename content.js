@@ -150,8 +150,6 @@ const WIKI_PAGES = (() => {
 
   // ---------- JuJutsuVR ----------
   const jjvrMenu = [["characters", "Characters"], ["gears", "Gears"], ["mechanics", "Mechanics"], ["accessories", "Accessories"], ["updates", "Update History"], ["gamemodes", "Gamemodes"]];
-  add({ id: "jjvr", game: "jjvr", title: "JuJutsuVR", hidden: true, intro: ph,
-    body: ["## Pages", "", ":::cards", ...jjvrMenu.map(([id]) => `[[jjvr/${id}]]`), ":::"].join("\n") });
 
   const chars = {
     free: [["gojo", "Gojo", "The Honored One"], ["yuji", "Yuji", "Cursed Vessel"], ["megumi", "Megumi", "Ten Shadows"], ["mahito", "Mahito", "Patch Face"],
@@ -187,8 +185,6 @@ const WIKI_PAGES = (() => {
   // ---------- GladiatorVR ----------
   const gvrMenu = [["weapons", "Weapons & Items"], ["mechanics", "Mechanics"], ["cosmetics", "Cosmetics"], ["gamemodes", "Gamemodes"], ["maps", "Maps"],
     ["achievements", "Achievements"], ["classes", "Classes"], ["npcs", "NPCs"], ["bosses", "Bosses"]];
-  add({ id: "gvr", game: "gvr", title: "GladiatorVR", hidden: true, intro: ph,
-    body: ["## Pages", "", ":::cards", ...gvrMenu.map(([id]) => `[[gvr/${id}]]`), ":::"].join("\n") });
   gvrMenu.forEach(([id, title], i) => add({ id: "gvr/" + id, game: "gvr", order: i, title, intro: ph }));
   add({ id: "gvr/updates", game: "gvr", order: 99, title: "Update History", hidden: true, intro: ph,
     body: "Sources: patch notes and logs from the Discord server.\n\n## ___\n- PLACEHOLDER: update notes." });
