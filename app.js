@@ -367,11 +367,11 @@ function entryList(list, title, opts = {}) {
   const items = (list || []).filter(x => x && Object.values(x).some(v => String(v || "").trim()));
   if (!items.length && opts.hideEmpty) return "";
   const stats = STAT_SETS[opts.stats] || [];
-  const box = x => {
+  const box = (x, i) => {
     const rows = [...stats.map(([k, l]) => [l, x[k] || "___"]), ...extraRows(x.extra)];
     const head = `<div class="box-title">${inline(esc(x.name) || "___")}</div>` +
       (rows.length ? `<dl class="mstats">${rows.map(([l, v]) => `<div><dt>${esc(l)}</dt><dd>${inline(esc(v))}</dd></div>`).join("")}</dl>` : "");
-    return `<div class="box${opts.media ? " move" : ""}">` +
+    return `<div class="box${opts.media ? " move" : ""}"${opts.key ? ` id="${opts.key}-${i}"` : ""}>` +
       (opts.media ? `<div class="move-top">${mediaHTML(x.image)}<div class="move-head">${head}</div></div>` : head) +
       `${x.desc ? `<div class="mdesc">${md(x.desc)}</div>` : ""}</div>`;
   };
@@ -403,7 +403,7 @@ function renderBody(p) {
   return `<div class="md">${md(p.body)}</div>`;
 }
 function charTabs(p) {
-  const sets = [["Moves", p.moves, { grid: true, media: true, stats: "move" }], ["Combos", p.combos, { media: true, stats: "combo" }], ["Ultimate", p.ultimates, { media: true, stats: "move" }], ["Ultimate Variants", p.variants, { grid: true, media: true, stats: "move" }]]
+  const sets = [["Moves", p.moves, { grid: true, media: true, stats: "move", key: "mv" }], ["Combos", p.combos, { media: true, stats: "combo", key: "cb" }], ["Ultimate", p.ultimates, { media: true, stats: "move", key: "ul" }], ["Ultimate Variants", p.variants, { grid: true, media: true, stats: "move", key: "va" }]]
     .map(([t, list, o]) => [t, entryList(list, t, o).replace(/^<h2[^>]*>.*?<\/h2>/, "")]).filter(([, h]) => h);
   return `<div class="tabs"><div class="tab-btns" role="tablist">${sets.map(([t], i) => `<button type="button" role="tab" class="${i ? "" : "on"}">${esc(t)}</button>`).join("")}</div>` +
     sets.map(([, h], i) => `<div class="tab-pane${i ? "" : " on"}">${h}</div>`).join("") + `</div>`;
@@ -418,12 +418,19 @@ function roster(p) {
   const card = x => `<a href="#/${attr(x.id)}" class="${x.id === p.id ? "on" : ""}"${x.id === p.id ? ' aria-current="page"' : ""}><span class="ring"><img src="${attr(imgUrl(x.image))}" alt="" loading="lazy"></span><b>${esc(x.title)}</b><small>${esc(x.subtitle || "")}</small></a>`;
   return `<nav class="roster panel" aria-label="Characters">${groups.map(g => `<div class="rgroup">${g.name ? `<span class="rlabel">${esc(g.name)}</span>` : ""}<div class="rlist">${g.list.map(card).join("")}</div></div>`).join("")}</nav>`;
 }
+function quickLinks(p) {
+  const has = x => x && Object.values(x).some(v => String(v || "").trim());
+  const groups = [["Passives", p.passives, "pa"], ["Moves", p.moves, "mv"], ["Combos", p.combos, "cb"], ["Ultimate", p.ultimates, "ul"], ["Ultimate Variants", p.variants, "va"]]
+    .map(([t, list, k]) => [t, (list || []).filter(has), k]).filter(([, l]) => l.length);
+  if (!groups.length) return "";
+  return `<nav class="quick" aria-label="On this page">${groups.map(([t, l, k]) => `<h4>${esc(t)}</h4>${l.map((x, i) => `<a href="#" data-jump="${k}-${i}">${inline(esc(x.name) || "___")}</a>`).join("")}`).join("")}</nav>`;
+}
 function renderCharacter(p, opts = {}) {
   const info = (p.info || []).filter(r => r && (r.label || r.value));
   const r = server.get(p.id), lock = !opts.preview && lockOf(p.id);
   const accent = p.accent ? ` style="--accent-text:${attr(p.accent)}"` : "";
   return (opts.preview ? "" : roster(p)) + `<div class="char-row"${accent}>
-    <aside class="char-side panel">
+    <aside class="char-side panel"><div class="char-side-in">
       ${opts.preview ? "" : crumbs(p)}
       <div><h1>${esc(p.title || "Untitled")}</h1>${p.subtitle ? `<div class="from">${esc(p.subtitle)}</div>` : ""}</div>
       <img class="portrait" src="${attr(imgUrl(p.image))}" alt="${attr(p.title)}">
@@ -431,10 +438,11 @@ function renderCharacter(p, opts = {}) {
       ${!opts.preview && r && r.updated ? `<div class="from">Last edited ${esc(ago(r.updated))}${r.by ? " by " + userLink(r.by) : ""}</div>` : ""}
       ${lock ? `<div class="from">${esc(rankOf(lock).name)} and up can edit</div>` : ""}
       ${opts.preview ? "" : `<div class="actions">${pageActions(p.id)}</div>`}
-    </aside>
+      ${opts.preview ? "" : quickLinks(p)}
+    </div></aside>
     <div class="char-main page md">
       ${p.intro ? `<div class="intro">${md(p.intro)}</div>` : ""}
-      ${entryList(p.passives, "Passives")}
+      ${entryList(p.passives, "Passives", { key: "pa" })}
       ${charTabs(p)}
       ${p.body ? md(p.body) : ""}
     </div>
@@ -1049,6 +1057,20 @@ document.addEventListener("click", e => {
     const tabs = tb.closest(".tabs"), i = [...tb.parentNode.children].indexOf(tb);
     [...tb.parentNode.children].forEach((x, k) => x.classList.toggle("on", k === i));
     [...tabs.querySelectorAll(":scope > .tab-pane")].forEach((x, k) => x.classList.toggle("on", k === i));
+    return;
+  }
+  const jl = e.target.closest("[data-jump]");
+  if (jl) {
+    e.preventDefault();
+    const el = document.getElementById(jl.dataset.jump); if (!el) return;
+    const pane = el.closest(".tab-pane");
+    if (pane && !pane.classList.contains("on")) {
+      const tabs = pane.parentNode, i = [...tabs.querySelectorAll(":scope > .tab-pane")].indexOf(pane);
+      tabs.querySelectorAll(":scope > .tab-btns button").forEach((b, k) => b.classList.toggle("on", k === i));
+      tabs.querySelectorAll(":scope > .tab-pane").forEach((x, k) => x.classList.toggle("on", k === i));
+    }
+    el.scrollIntoView({ block: "center" });
+    el.classList.remove("flash"); void el.offsetWidth; el.classList.add("flash");
     return;
   }
   const mm = e.target.closest("[data-full]");
