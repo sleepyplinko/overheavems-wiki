@@ -465,6 +465,7 @@ function renderPage(p, opts = {}) {
 
 // ---------- layout: top bar, game tabs, page strip, contents ----------
 let curGame = "", stripGame = "", stripCur = "";
+const startHash = location.hash, startGame = Math.random() < 0.5 ? "jjvr" : "gvr";
 function navLinks() {
   const nav = [["#/", "Main Page"], ["#/recent", "Recent changes"], ["#/random", "Random page"], ["#/users", "Users"], ["#/ranks", "Ranks"]];
   if (me) nav.push(["#/new", "Create a page"], ["#/tools", "Tools"]);
@@ -596,6 +597,7 @@ function render() {
   $("#bg").style.backgroundImage = site.background ? `url("${String(site.background).replace(/["\\]/g, "")}")` : "";
   const gp = pages.get(r) || pages.get(findPage(r) || "");
   curGame = gp ? (gp.id === "home" ? "" : gp.game) : /^(recent|users|ranks|user\/|history\/|change\/)/.test(r) ? "wiki" : r.startsWith("edit/") || r.startsWith("new") ? curGame : "";
+  if (!curGame && location.hash === startHash) curGame = startGame;
   stripGame = curGame;
   renderTop(); renderStrip(gp ? gp.id : r);
   if (GAMES.some(g => g.id === r) && !pages.has(r)) { location.replace("#/"); return; }
