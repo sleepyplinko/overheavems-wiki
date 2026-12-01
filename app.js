@@ -5,7 +5,8 @@
 const API = String((typeof WIKI_CLOUD !== "undefined" && WIKI_CLOUD.api) || "").replace(/\/+$/, "");
 const TURNSTILE = String((typeof WIKI_CLOUD !== "undefined" && WIKI_CLOUD.turnstile) || "");
 const GAMES = WIKI_GAMES;
-const FALLBACK = "images/FallbackPlaceholder.jpg";
+const FALLBACK_LIGHT = "images/FallbackPlaceholder.jpg", FALLBACK_DARK = "images/FallbackPlaceholder-dark.jpg";
+const fallback = () => document.documentElement.dataset.theme === "dark" ? FALLBACK_DARK : FALLBACK_LIGHT;
 const PAGE_DEFAULTS = { game: "wiki", type: "article", section: "", order: 50, image: "", accent: "", subtitle: "", intro: "", body: "", hidden: false };
 const LIST_KEYS = ["info", "passives", "moves", "combos", "ultimates", "variants"];
 const SPECIAL = { recent: "Recent changes", users: "Users", ranks: "Ranks", random: "Random page", tools: "Tools", login: "Sign in", account: "Account" };
@@ -121,7 +122,7 @@ const userLink = name => `<a href="#/user/${encodeURIComponent(name)}">${esc(nam
 const attr = esc;
 function imgUrl(u) {
   u = String(u || "").trim();
-  if (!u || u === "FallbackPlaceholder.jpg") return FALLBACK;
+  if (!u || u === "FallbackPlaceholder.jpg") return fallback();
   if (/^(https?:)?\/\//i.test(u) || u.startsWith("images/") || u.startsWith("data:image/")) return u;
   if (!u.includes("/")) return "images/" + u;
   return u;
@@ -444,6 +445,7 @@ function toast(t) { const el = $("#toast"); el.textContent = t; el.hidden = fals
 function setTheme(t) {
   if (t === "dark") document.documentElement.dataset.theme = "dark"; else delete document.documentElement.dataset.theme;
   store.set("ow_theme", t);
+  document.querySelectorAll("img").forEach(i => { const a = i.getAttribute("src") || ""; if (a === FALLBACK_LIGHT || a === FALLBACK_DARK) i.src = fallback(); });
   $("#themeBtn").title = $("#themeBtn").ariaLabel = t === "dark" ? "Light mode" : "Dark mode";
   document.querySelector('meta[name="theme-color"]').content = t === "dark" ? "#15171c" : "#c9cdd3";
 }
@@ -939,7 +941,7 @@ window.addEventListener("hashchange", () => {
 window.addEventListener("beforeunload", e => { if (dirty) { e.preventDefault(); e.returnValue = ""; } });
 document.addEventListener("error", e => {
   const t = e.target;
-  if (t && t.tagName === "IMG" && !t.dataset.fb) { t.dataset.fb = "1"; t.src = FALLBACK; }
+  if (t && t.tagName === "IMG" && !t.dataset.fb) { t.dataset.fb = "1"; t.src = fallback(); }
 }, true);
 document.addEventListener("click", e => {
   const tb = e.target.closest(".md .tab-btns button");
