@@ -503,8 +503,6 @@ function renderTop() {
   else { b.href = "#/login"; b.textContent = "Sign in"; }
   $("#adminLink").textContent = me ? "Account" : "Sign in";
   $("#adminLink").href = me ? "#/account" : "#/login";
-  $("#moreMenu").innerHTML = `<h4>Navigation</h4>${navLinks().map(([h, t]) => `<a href="${h}">${t}</a>`).join("")}` +
-    GAMES.map(g => `<h4>${esc(g.menu || g.name)}</h4>${menuPages(g.id).map(p => `<a href="#/${attr(p.id)}">${esc(p.title)}</a>`).join("")}`).join("");
 }
 const menuPages = gid => [...pages.values()].filter(p => p.game === gid && !p.hidden).sort((a, b) => a.order - b.order || a.title.localeCompare(b.title));
 function syncPagesButtons() {
@@ -521,11 +519,10 @@ function renderStrip(currentId) {
   const parent = cur && cur.type === "character" ? findPage(curGame + "/characters") : null;
   let html = "";
   html += list.map(p => `<a href="#/${attr(p.id)}" class="${p.id === currentId || p.id === parent ? "on" : ""}">${esc(p.title)}</a>`).join("");
-  if (curGame === "wiki") html += `<span class="sep"></span>` + [["recent", "Recent changes"], ["users", "Users"], ["ranks", "Ranks"]].map(([id, t]) => `<a href="#/${id}" class="${currentId === id ? "on" : ""}">${t}</a>`).join("");
+  if (curGame === "wiki") html += `<span class="sep"></span>` + navLinks().slice(1).map(([h, t]) => `<a href="${h}" class="${currentId === h.slice(2) ? "on" : ""}">${t}</a>`).join("");
   st.innerHTML = html; st.hidden = !html;
 }
 function closePops() {
-  $("#moreMenu").hidden = true; $("#moreBtn").setAttribute("aria-expanded", "false");
   $("#searchLive").hidden = true;
 }
 let liveSel = -1;
@@ -1123,14 +1120,14 @@ document.addEventListener("click", e => {
   const to = e.target.closest("[data-to]");
   if (to) { e.preventDefault(); const h = document.getElementById(to.dataset.to); if (h) h.scrollIntoView(); return; }
   if (e.target.closest("[data-top]")) { e.preventDefault(); window.scrollTo(0, 0); return; }
-  if (!e.target.closest("#moreMenu, #moreBtn, #searchForm") || e.target.closest("#moreMenu a, #searchLive a")) closePops();
+  if (!e.target.closest("#searchForm") || e.target.closest("#searchLive a")) closePops();
 });
 $("#gameTabs").addEventListener("click", e => {
   const b = e.target.closest("[data-game]"); if (!b) return;
   stripGame = stripGame === b.dataset.game ? "" : b.dataset.game;
   renderTop(); renderStrip();
 });
-$("#moreBtn").onclick = () => { const open = $("#moreMenu").hidden; closePops(); $("#moreMenu").hidden = !open; $("#moreBtn").setAttribute("aria-expanded", String(open)); };
+{ const tw = $(".top-wrap"), fit = () => { const sticky = getComputedStyle(tw).position === "sticky", h = sticky ? tw.offsetHeight : 0, z = parseFloat(getComputedStyle(document.body).zoom) || 1; document.body.style.setProperty("--top", (h + 8) + "px"); document.documentElement.style.setProperty("--top-scroll", sticky ? Math.round((h + 8) * z) + "px" : "16px"); }; new ResizeObserver(fit).observe(tw); addEventListener("resize", fit); fit(); }
 $("#themeBtn").onclick = () => setTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
 setTheme(document.documentElement.dataset.theme === "dark" ? "dark" : "light");
 $("#searchInput").addEventListener("input", liveSearch);
