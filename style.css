@@ -136,6 +136,8 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
 .wl-banner { flex: 1 1 420px; aspect-ratio: 16 / 10; border: var(--panel) solid var(--line); border-radius: var(--r); overflow: hidden; background: var(--fill2); }
 .wl-banner img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .gamecards { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; }
+/* every card shares the same 5 row heights (name, buttons, blurb, Pages, update) so they always line up */
+@supports (grid-template-rows: subgrid) { .gcard { display: grid; grid-row: span 5; grid-template-rows: subgrid; } }
 .gcard { padding: 18px 20px; display: flex; flex-direction: column; gap: 12px; }
 .md .gcard h2 { margin: 0; padding: 0; border: 0; font-size: 24px; line-height: 1.2; }
 .gc-row { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
@@ -144,11 +146,12 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
 .gcard .gc-row .btn { line-height: 1.3; }
 .btn.gc-guide { background: var(--solid); }
 .btn.main.off { opacity: .45; cursor: default; }
-.gc-blurb { margin: 0; font-size: 14px; flex: 1; }
+.gc-blurb { margin: 0; font-size: 14px; flex: 1; align-self: start; }
 .gc-pages { width: 100%; font-size: 15px; text-align: center; -webkit-text-stroke: var(--bold-small) var(--bold-color); paint-order: stroke fill; }
 .gc-pages.on { background: var(--solid); }
 .gc-update { padding: 12px 14px; }
 .gc-uhead { display: flex; flex-direction: column; gap: 0; }
+.gc-uhead .gc-date { font-size: 13px; color: var(--text); }
 .gc-uhead span { font-size: 12px; color: var(--sub); }
 .gc-update ul { margin: 6px 0 4px; padding-left: 20px; font-size: 14px; }
 .gc-update a { font-size: 13px; }

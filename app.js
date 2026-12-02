@@ -301,7 +301,7 @@ function directive(kind, arg, inner) {
       <div class="gc-row">${o.guide ? wikiLink(o.guide, "Guide →").replace("<a ", '<a class="btn gc-guide" ') : ""}<span class="gc-sp"></span><span class="gc-players box">● ${o.place ? inline("{{stat|players:" + o.place + "}}") : "—"} playing</span>${play}</div>
       ${o.blurb ? `<p class="gc-blurb">${inline(o.blurb)}</p>` : ""}
       <button type="button" class="btn gc-pages" data-pages="${attr(g.id)}">Pages ↑</button>
-      <div class="gc-update box"><div class="gc-uhead"><b>Latest update · ${inline(o.datelabel || "___")}</b><span>${since}</span></div>
+      <div class="gc-update box"><div class="gc-uhead"><b>Latest update</b><span class="gc-date">${inline(o.datelabel || "___")}</span><span>${since}</span></div>
       <ul>${(notes.length ? notes : ["___"]).map(n => `<li>${inline(n)}</li>`).join("")}</ul>${o.history ? wikiLink(o.history, "Full update history →") : ""}</div></section>`;
   }
   if (kind === "row") return `<div class="row3">` + inner.split(/^\+\+\+\s*$/m).map(c => `<div>${blocks(c)}</div>`).join("") + `</div>`;
