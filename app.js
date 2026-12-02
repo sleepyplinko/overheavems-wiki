@@ -282,6 +282,31 @@ function directive(kind, arg, inner) {
   }
   if (kind === "clear") return `<div class="clear"></div>`;
   const kv = () => { const o = {}; inner.split("\n").forEach(l => { const m = l.match(/^\s*([a-z]+)\s*:\s*(.*)$/i); if (m) o[m[1].toLowerCase()] = m[2].trim(); }); return o; };
+  if (kind === "welcome") {
+    const o = kv(), icon = { discord: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7c3-1.5 7-1.5 10 0l2 9c-2 2-4 2.5-5 2.5l-1-2h-2l-1 2c-1 0-3-.5-5-2.5z"/><circle cx="9.5" cy="12.5" r="1"/><circle cx="14.5" cy="12.5" r="1"/></svg>', tiktok: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4v10a3.5 3.5 0 1 1-3.5-3.5"/><path d="M14 4c.5 2.5 2.5 4 5 4"/></svg>' };
+    const social = [["discord", "Official Discord"], ["tiktok", "TikTok"]].filter(([k]) => o[k] && /^https:/i.test(o[k]))
+      .map(([k, t]) => `<a class="btn soc" href="${attr(o[k])}" target="_blank" rel="noopener">${icon[k]}${t}</a>`).join("");
+    return `<section class="welcome panel"><div class="wl-text">${o.kicker ? `<span class="kicker">${inline(o.kicker)}</span>` : ""}<h1>${inline(o.title || "")}</h1>${o.text ? `<p class="wl-lead">${inline(o.text)}</p>` : ""}` +
+      (o.quote ? `<div class="wl-quote box">${o.avatar ? `<img src="${attr(imgUrl(o.avatar))}" alt="">` : ""}<div><i>${inline(o.quote)}</i>${o.by ? `<small>— ${inline(o.by)}</small>` : ""}</div></div>` : "") +
+      (social ? `<div class="wl-social">${social}</div>` : "") + `</div>${arg ? `<div class="wl-banner"><img src="${attr(imgUrl(arg))}" alt=""></div>` : ""}</section>`;
+  }
+  if (kind === "gamecards") return `<div class="gamecards">${blocks(inner)}</div>`;
+  if (kind === "game") {
+    const g = GAMES.find(x => x.id === arg) || { id: arg, name: arg };
+    const o = kv(), notes = inner.split("\n").filter(l => /^\s*-\s+/.test(l)).map(l => l.replace(/^\s*-\s+/, ""));
+    const date = /^\d{4}-\d{2}-\d{2}$/.test(o.date || "") ? o.date : "";
+    const since = date ? `${inline("{{days|" + date + "}}")} days ago` : "___";
+    const play = o.play && /^https:/i.test(o.play) ? `<a class="btn main" href="${attr(o.play)}" target="_blank" rel="noopener">Play</a>` : `<span class="btn main off" title="Link not added yet">Play</span>`;
+    return `<section class="gcard panel" data-gcard="${attr(g.id)}"><h2>${esc(g.name)}</h2>
+      <div class="gc-row">${o.guide ? wikiLink(o.guide, "Guide →").replace("<a ", '<a class="btn gc-guide" ') : ""}<span class="gc-sp"></span><span class="gc-players box">● ${o.place ? inline("{{stat|players:" + o.place + "}}") : "—"} playing</span>${play}</div>
+      ${o.blurb ? `<p class="gc-blurb">${inline(o.blurb)}</p>` : ""}
+      <button type="button" class="btn gc-pages" data-pages="${attr(g.id)}">Pages ↑</button>
+      <div class="gc-update box"><div class="gc-uhead"><b>Latest update · ${inline(o.datelabel || "___")}</b><span>${since}</span></div>
+      <ul>${(notes.length ? notes : ["___"]).map(n => `<li>${inline(n)}</li>`).join("")}</ul>${o.history ? wikiLink(o.history, "Full update history →") : ""}</div></section>`;
+  }
+  if (kind === "row") return `<div class="row3">` + inner.split(/^\+\+\+\s*$/m).map(c => `<div>${blocks(c)}</div>`).join("") + `</div>`;
+  if (kind === "panel") return `<section class="hpanel panel">${arg ? `<span class="kicker">${inline(arg)}</span>` : ""}${blocks(inner)}</section>`;
+  if (kind === "pills") return `<div class="pills">` + inner.split("\n").map(l => l.match(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/)).filter(Boolean).map(([, t, l]) => wikiLink(t, l).replace("<a ", '<a class="btn small" ')).join("") + `</div>`;
   if (kind === "hero") {
     const o = kv();
     return `<section class="hero panel">${arg ? `<img src="${attr(imgUrl(arg))}" alt="">` : ""}<div class="hero-band">${o.kicker ? `<div class="kicker">${inline(o.kicker)}</div>` : ""}<div class="hero-title">${inline(o.title || "")}</div>` +
@@ -465,7 +490,7 @@ function renderPage(p, opts = {}) {
 
 // ---------- layout: top bar, game tabs, page strip, contents ----------
 let curGame = "", stripGame = "", stripCur = "";
-const startHash = location.hash, startGame = Math.random() < 0.5 ? "jjvr" : "gvr";
+const startHash = location.hash, startGames = GAMES.filter(g => g.id !== "wiki").map(g => g.id), startGame = startGames[Math.floor(Math.random() * startGames.length)];
 function navLinks() {
   const nav = [["#/", "Main Page"], ["#/recent", "Recent changes"], ["#/random", "Random page"], ["#/users", "Users"], ["#/ranks", "Ranks"]];
   if (me) nav.push(["#/new", "Create a page"], ["#/tools", "Tools"]);
@@ -482,7 +507,11 @@ function renderTop() {
     GAMES.map(g => `<h4>${esc(g.menu || g.name)}</h4>${menuPages(g.id).map(p => `<a href="#/${attr(p.id)}">${esc(p.title)}</a>`).join("")}`).join("");
 }
 const menuPages = gid => [...pages.values()].filter(p => p.game === gid && !p.hidden).sort((a, b) => a.order - b.order || a.title.localeCompare(b.title));
+function syncPagesButtons() {
+  document.querySelectorAll("[data-pages]").forEach(b => { const on = b.dataset.pages === stripGame; b.classList.toggle("on", on); b.textContent = on ? "Pages ↑ (open)" : "Pages ↑"; });
+}
 function renderStrip(currentId) {
+  setTimeout(syncPagesButtons);
   if (currentId !== undefined) stripCur = currentId; else currentId = stripCur;
   const st = $("#strip");
   const curGame = stripGame;
@@ -1082,6 +1111,8 @@ document.addEventListener("click", e => {
     el.classList.remove("flash"); void el.offsetWidth; el.classList.add("flash");
     return;
   }
+  const pb = e.target.closest("[data-pages]");
+  if (pb) { stripGame = stripGame === pb.dataset.pages ? "" : pb.dataset.pages; renderTop(); renderStrip(); window.scrollTo({ top: 0, behavior: "smooth" }); return; }
   const mm = e.target.closest("[data-full]");
   if (mm) { openLightbox(mm.dataset.full, mm.dataset.src); return; }
   if (e.target.closest("[data-share]")) {
